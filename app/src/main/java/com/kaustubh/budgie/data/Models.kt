@@ -1,0 +1,39 @@
+package com.kaustubh.budgie.data
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import com.kaustubh.budgie.domain.Limits
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.util.UUID
+
+enum class CategoryKind { EXPENSE, INCOME }
+enum class TransactionKind { EXPENSE, INCOME, SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL }
+
+@Entity(tableName = "categories", indices = [Index(value = ["kind", "name"], unique = true)])
+data class CategoryEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val kind: CategoryKind,
+    val dailyLimit: BigDecimal? = null,
+    val weeklyLimit: BigDecimal? = null,
+    val monthlyLimit: BigDecimal? = null,
+    val archived: Boolean = false,
+)
+
+@Entity(tableName = "transactions", indices = [Index("date"), Index("categoryId")])
+data class TransactionEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val kind: TransactionKind,
+    val amount: BigDecimal,
+    val date: LocalDate,
+    val categoryId: String? = null,
+    val categoryName: String? = null,
+    val note: String = "",
+    /** Related automatic withdrawal for an over-limit expense. */
+    val linkedTransactionId: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+fun CategoryEntity.limits() = Limits(dailyLimit, weeklyLimit, monthlyLimit)
