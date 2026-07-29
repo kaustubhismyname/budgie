@@ -1,6 +1,8 @@
 package com.kaustubh.budgie.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -11,6 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,14 +33,15 @@ fun BudgieApp(viewModel: BudgieViewModel) {
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var showEntry by rememberSaveable { mutableStateOf(false) }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Budgie", fontWeight = FontWeight.Bold) }) },
-        floatingActionButton = { FloatingActionButton(onClick = { showEntry = true }) { Icon(Icons.Default.Add, "Add transaction") } },
-        bottomBar = { NavigationBar { listOf(
+        containerColor = Color.Black,
+        topBar = { TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black), title = { Text("Budgie", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary) }) },
+        floatingActionButton = { FloatingActionButton(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, onClick = { showEntry = true }) { Icon(Icons.Default.Add, "Add transaction") } },
+        bottomBar = { NavigationBar(containerColor = Color(0xFF080B0D), tonalElevation = 0.dp) { listOf(
             Screen.HOME to Icons.Default.Home, Screen.HISTORY to Icons.Default.List,
             Screen.CATEGORIES to Icons.Default.Settings, Screen.SUMMARY to Icons.AutoMirrored.Filled.ShowChart
         ).forEach { (item, icon) -> NavigationBarItem(selected = screen == item, onClick = { screen = item }, icon = { Icon(icon, item.name) }, label = { Text(item.name.lowercase().replaceFirstChar(Char::uppercase)) }) } } }
     ) { padding ->
-        Box(Modifier.padding(padding)) {
+        Box(Modifier.padding(padding).fillMaxSize().background(Color.Black)) {
             when (screen) {
                 Screen.HOME -> Home(state)
                 Screen.HISTORY -> History(state, viewModel::deleteTransaction)
@@ -49,8 +55,8 @@ fun BudgieApp(viewModel: BudgieViewModel) {
 
 private fun currency(value: BigDecimal): String = NumberFormat.getCurrencyInstance().format(value)
 
-@Composable private fun Home(state: BudgetSnapshot) = LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    item { Text("This month", style = MaterialTheme.typography.titleLarge) }
+@Composable private fun Home(state: BudgetSnapshot) = LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF04251D), Color.Black, Color.Black))).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    item { Text("This month", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
     item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         AmountCard("Available balance", currency(state.balance), Modifier.weight(1f)); AmountCard("Savings", currency(state.savings), Modifier.weight(1f))
     } }
@@ -61,7 +67,7 @@ private fun currency(value: BigDecimal): String = NumberFormat.getCurrencyInstan
     items(state.transactions.take(8), key = { it.id }) { TransactionRow(it) }
 }
 
-@Composable private fun AmountCard(label: String, amount: String, modifier: Modifier = Modifier) = Card(modifier) { Column(Modifier.padding(16.dp)) { Text(label, style = MaterialTheme.typography.labelMedium); Text(amount, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
+@Composable private fun AmountCard(label: String, amount: String, modifier: Modifier = Modifier) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp)) { Column(Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF123B30), Color(0xFF0A1314)))).padding(16.dp)) { Text(label, style = MaterialTheme.typography.labelMedium, color = Color(0xFFB9C8C2)); Spacer(Modifier.height(4.dp)); Text(amount, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White) } }
 @Composable private fun TransactionRow(item: TransactionEntity, delete: (() -> Unit)? = null) = ListItem(
     headlineContent = { Text(item.categoryName ?: item.kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) },
     supportingContent = { Text("${item.date}${if (item.note.isBlank()) "" else " · ${item.note}"}") },
