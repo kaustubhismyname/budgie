@@ -33,7 +33,10 @@ interface BudgieDao {
     @Query("SELECT * FROM categories WHERE archived = 0 ORDER BY kind, name") fun categories(): Flow<List<CategoryEntity>>
     @Query("SELECT * FROM categories WHERE id = :id") suspend fun category(id: String): CategoryEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertCategory(category: CategoryEntity)
-    @Query("SELECT * FROM transactions ORDER BY date DESC, createdAt DESC") fun transactions(): Flow<List<TransactionEntity>>
+    @Query("SELECT * FROM transactions WHERE date >= :monthStart AND date < :nextMonth ORDER BY date DESC, createdAt DESC") fun monthTransactions(monthStart: LocalDate, nextMonth: LocalDate): Flow<List<TransactionEntity>>
+    @Query("SELECT * FROM transactions ORDER BY date DESC, createdAt DESC LIMIT :limit") fun recentTransactions(limit: Int): Flow<List<TransactionEntity>>
+    @Query("SELECT * FROM transactions ORDER BY date DESC, createdAt DESC LIMIT 500") fun historyTransactions(): Flow<List<TransactionEntity>>
+    @Query("SELECT * FROM transactions WHERE kind IN ('SAVINGS_DEPOSIT', 'SAVINGS_WITHDRAWAL')") fun savingsTransactions(): Flow<List<TransactionEntity>>
     @Query("SELECT * FROM recurring_bills WHERE active = 1 ORDER BY dueDay, title") fun recurringBills(): Flow<List<RecurringBillEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertRecurringBill(bill: RecurringBillEntity)
     @Query("SELECT * FROM recurring_bills") suspend fun allRecurringBills(): List<RecurringBillEntity>

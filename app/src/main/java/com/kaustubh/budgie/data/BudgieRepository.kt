@@ -24,15 +24,20 @@ enum class InsightTone { POSITIVE, WARNING, DANGER, INFO }
 data class BudgetInsight(val title: String, val message: String, val tone: InsightTone)
 
 class BudgieRepository(private val dao: BudgieDao) {
-    val snapshot: Flow<BudgetSnapshot> = combine(dao.transactions(), dao.categories(), dao.recurringBills()) { transactions, categories, bills ->
-        val currentMonth = YearMonth.now()
-        val current = transactions.filter { YearMonth.from(it.date) == currentMonth }
-        fun sum(kind: TransactionKind, source: List<TransactionEntity> = transactions) =
+    private val currentMonth = YearMonth.now()
+    val snapshot: Flow<BudgetSnapshot> = combine(
+        dao.monthTransactions(currentMonth.atDay(1), currentMonth.plusMonths(1).atDay(1)),
+        dao.recentTransactions(8),
+        dao.savingsTransactions(),
+        dao.categories(),
+        dao.recurringBills(),
+    ) { current, recent, savingsLedger, categories, bills ->
+        fun sum(kind: TransactionKind, source: List<TransactionEntity> = current) =
             source.filter { it.kind == kind }.fold(BudgetEngine.zero) { total, item -> total + item.amount }
         val income = sum(TransactionKind.INCOME, current)
         val expenses = sum(TransactionKind.EXPENSE, current)
         val deposits = sum(TransactionKind.SAVINGS_DEPOSIT, current)
-        val withdrawals = sum(TransactionKind.SAVINGS_WITHDRAWAL)
+        val withdrawals = sum(TransactionKind.SAVINGS_WITHDRAWAL, savingsLedger)
         val categorySpend = current.filter { it.kind == TransactionKind.EXPENSE || it.kind == TransactionKind.SAVINGS_WITHDRAWAL }.groupBy { it.categoryId }.mapValues { (_, items) -> items.fold(BudgetEngine.zero) { total, item -> total + item.amount } }
         val insights = buildList {
             categories.filter { it.kind == CategoryKind.EXPENSE && it.monthlyLimit != null }.forEach { category ->
@@ -49,10 +54,10 @@ class BudgieRepository(private val dao: BudgieDao) {
         }
         BudgetSnapshot(
             balance = BudgetEngine.money(income - expenses - deposits),
-            savings = BudgetEngine.money(sum(TransactionKind.SAVINGS_DEPOSIT) - withdrawals),
+            savings = BudgetEngine.money(sum(TransactionKind.SAVINGS_DEPOSIT, savingsLedger) - withdrawals),
             income = income,
             expense = BudgetEngine.money(expenses + current.filter { it.kind == TransactionKind.SAVINGS_WITHDRAWAL }.fold(BudgetEngine.zero) { total, it -> total + it.amount }),
-            transactions = transactions,
+            transactions = recent,
             categories = categories,
             recurringBills = bills,
             insights = insights,

@@ -56,7 +56,7 @@ fun BudgieApp(viewModel: BudgieViewModel, onConnectDrive: () -> Unit = {}) {
         Box(Modifier.padding(padding).fillMaxSize().background(Color.Black)) {
             when (screen) {
                 Screen.HOME -> Home(state)
-                Screen.HISTORY -> History(state, viewModel::deleteTransaction)
+                Screen.HISTORY -> History(viewModel, viewModel::deleteTransaction)
                 Screen.CATEGORIES -> Categories(state.categories, viewModel)
                 Screen.SUMMARY -> Summary(state)
                 Screen.SETTINGS -> Settings(viewModel, onConnectDrive)
@@ -123,7 +123,7 @@ private fun currency(value: BigDecimal): String = currencyFormatter.get().format
     leadingContent = { Icon(if (item.kind == TransactionKind.INCOME) Icons.Default.AddCircle else Icons.Default.RemoveCircle, null, tint = transactionColor(item.kind)) },
     trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Text((if (item.kind == TransactionKind.INCOME) "+" else "−") + currency(item.amount), color = transactionColor(item.kind), fontWeight = FontWeight.Bold); if (delete != null) IconButton(onClick = delete) { Icon(Icons.Default.Delete, "Delete", tint = AlertRed) } } }
 )
-@Composable private fun History(state: BudgetSnapshot, delete: (String) -> Unit) = LazyColumn(Modifier.fillMaxSize().padding(8.dp)) { item { Text("All transactions", Modifier.padding(8.dp), style = MaterialTheme.typography.titleLarge) }; items(state.transactions, key = { it.id }) { TransactionRow(it) { delete(it.id) }; HorizontalDivider() } }
+@Composable private fun History(viewModel: BudgieViewModel, delete: (String) -> Unit) { val transactions by viewModel.history.collectAsStateWithLifecycle(); LazyColumn(Modifier.fillMaxSize().padding(8.dp)) { item { Text("All transactions", Modifier.padding(8.dp), style = MaterialTheme.typography.titleLarge) }; items(transactions, key = { it.id }, contentType = { "transaction" }) { TransactionRow(it) { delete(it.id) }; HorizontalDivider() } } }
 @Composable private fun Summary(state: BudgetSnapshot) = Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("All-time summary", style = MaterialTheme.typography.titleLarge); AmountCard("Saved", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed); Text("This month", style = MaterialTheme.typography.titleMedium); SummaryLine("Income", state.income, IncomeGreen); SummaryLine("Expenses", state.expense, SpendingAmber); SummaryLine("Available", state.balance, BalanceBlue) }
 
 @Composable private fun SummaryLine(label: String, amount: BigDecimal, color: Color) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.12f)).padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, color = color, fontWeight = FontWeight.Bold); Text(currency(amount), color = Color.White, fontWeight = FontWeight.Bold) }

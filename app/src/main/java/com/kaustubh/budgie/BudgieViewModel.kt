@@ -26,7 +26,9 @@ import java.time.LocalDate
 @OptIn(FlowPreview::class)
 class BudgieViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = BudgieRepository(BudgieDatabase.get(application).dao())
+    private val dao = BudgieDatabase.get(application).dao()
     val state = repository.snapshot.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.kaustubh.budgie.data.BudgetSnapshot())
+    val history = dao.historyTransactions().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     init {
         // Widget IPC is deliberately detached from frame-critical Compose state updates.
         viewModelScope.launch {
