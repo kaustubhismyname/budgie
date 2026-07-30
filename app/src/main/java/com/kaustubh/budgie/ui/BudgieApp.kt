@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.*
@@ -85,27 +86,27 @@ fun BudgieApp(viewModel: BudgieViewModel, onConnectDrive: () -> Unit = {}) {
 private val currencyFormatter = ThreadLocal.withInitial { NumberFormat.getCurrencyInstance() }
 private fun currency(value: BigDecimal): String = currencyFormatter.get().format(value)
 
-@Composable private fun Home(state: BudgetSnapshot) { val background = remember { Brush.verticalGradient(listOf(Color(0xFF04251D), Color.Black, Color.Black)) }; LazyColumn(Modifier.fillMaxSize().background(background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    item { Text("This month", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun Home(state: BudgetSnapshot) = LazyColumn(Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 100.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    stickyHeader { Box(Modifier.fillMaxWidth().background(Color.Black).padding(top = 16.dp, bottom = 4.dp)) { Text("This month", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
     item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.weight(1f)); AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.weight(1f))
+        AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.weight(1f).height(112.dp)); AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.weight(1f).height(112.dp))
     } }
     item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AmountCard("Income", currency(state.income), IncomeGreen, Modifier.weight(1f)); AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.weight(1f))
+        AmountCard("Income", currency(state.income), IncomeGreen, Modifier.weight(1f).height(112.dp)); AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.weight(1f).height(112.dp))
     } }
     item { Text("Recent activity", style = MaterialTheme.typography.titleMedium) }
-    items(state.transactions.take(8), key = { it.id }) { TransactionRow(it) }
+    items(state.transactions, key = { it.id }, contentType = { "transaction" }) { TransactionRow(it) }
     if (state.insights.isNotEmpty()) {
         item { Text("Smart alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-        items(state.insights, key = { it.title }) { InsightCard(it) }
+        items(state.insights, key = { it.title }, contentType = { "insight" }) { InsightCard(it) }
     }
     if (state.recurringBills.isNotEmpty()) {
         item { Text("Recurring bills", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-        items(state.recurringBills, key = { it.id }) { bill ->
+        items(state.recurringBills, key = { it.id }, contentType = { "bill" }) { bill ->
             ListItem(headlineContent = { Text(bill.title) }, supportingContent = { Text("${bill.recurrence.name.lowercase().replaceFirstChar(Char::uppercase)} · due ${bill.dueDay}") }, leadingContent = { Icon(Icons.Default.EventRepeat, null, tint = SavingsPurple) }, trailingContent = { Text(currency(bill.amount), color = SpendingAmber, fontWeight = FontWeight.Bold) })
         }
     }
-}
 }
 
 @Composable private fun InsightCard(insight: BudgetInsight) {
