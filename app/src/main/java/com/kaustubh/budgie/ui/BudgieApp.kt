@@ -82,9 +82,10 @@ fun BudgieApp(viewModel: BudgieViewModel, onConnectDrive: () -> Unit = {}) {
     }
 }
 
-private fun currency(value: BigDecimal): String = NumberFormat.getCurrencyInstance().format(value)
+private val currencyFormatter = ThreadLocal.withInitial { NumberFormat.getCurrencyInstance() }
+private fun currency(value: BigDecimal): String = currencyFormatter.get().format(value)
 
-@Composable private fun Home(state: BudgetSnapshot) = LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF04251D), Color.Black, Color.Black))).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+@Composable private fun Home(state: BudgetSnapshot) { val background = remember { Brush.verticalGradient(listOf(Color(0xFF04251D), Color.Black, Color.Black)) }; LazyColumn(Modifier.fillMaxSize().background(background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     item { Text("This month", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
     item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.weight(1f)); AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.weight(1f))
@@ -96,7 +97,7 @@ private fun currency(value: BigDecimal): String = NumberFormat.getCurrencyInstan
     items(state.transactions.take(8), key = { it.id }) { TransactionRow(it) }
     if (state.insights.isNotEmpty()) {
         item { Text("Smart alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-        items(state.insights) { InsightCard(it) }
+        items(state.insights, key = { it.title }) { InsightCard(it) }
     }
     if (state.recurringBills.isNotEmpty()) {
         item { Text("Recurring bills", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
@@ -104,6 +105,7 @@ private fun currency(value: BigDecimal): String = NumberFormat.getCurrencyInstan
             ListItem(headlineContent = { Text(bill.title) }, supportingContent = { Text("${bill.recurrence.name.lowercase().replaceFirstChar(Char::uppercase)} · due ${bill.dueDay}") }, leadingContent = { Icon(Icons.Default.EventRepeat, null, tint = SavingsPurple) }, trailingContent = { Text(currency(bill.amount), color = SpendingAmber, fontWeight = FontWeight.Bold) })
         }
     }
+}
 }
 
 @Composable private fun InsightCard(insight: BudgetInsight) {

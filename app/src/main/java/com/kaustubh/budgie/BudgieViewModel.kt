@@ -10,17 +10,32 @@ import com.kaustubh.budgie.data.CategoryKind
 import com.kaustubh.budgie.data.RecurringBillEntity
 import com.kaustubh.budgie.data.Recurrence
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.kaustubh.budgie.widget.BudgieWidgetReceiver
 import com.kaustubh.budgie.backup.DriveBackupWorker
 import java.math.BigDecimal
 import java.time.LocalDate
 
+@OptIn(FlowPreview::class)
 class BudgieViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = BudgieRepository(BudgieDatabase.get(application).dao())
     val state = repository.snapshot.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.kaustubh.budgie.data.BudgetSnapshot())
-    init { viewModelScope.launch { state.collect { BudgieWidgetReceiver.update(application, it.balance, it.savings) } } }
+    init {
+        // Widget IPC is deliberately detached from frame-critical Compose state updates.
+        viewModelScope.launch {
+            state.map { it.balance to it.savings }
+                .distinctUntilChanged()
+                .debounce(400)
+                .collect { (balance, savings) -> withContext(Dispatchers.IO) { BudgieWidgetReceiver.update(application, balance, savings) } }
+        }
+    }
 
     fun expense(amount: BigDecimal, category: CategoryEntity, note: String) = viewModelScope.launch { repository.addExpense(amount, category, note, LocalDate.now()) }
     fun income(amount: BigDecimal, category: CategoryEntity?, note: String) = viewModelScope.launch { repository.addIncome(amount, category, note, LocalDate.now()) }

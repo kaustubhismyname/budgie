@@ -3,6 +3,8 @@ package com.kaustubh.budgie.data
 import com.kaustubh.budgie.domain.BudgetEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
@@ -55,7 +57,7 @@ class BudgieRepository(private val dao: BudgieDao) {
             recurringBills = bills,
             insights = insights,
         )
-    }
+    }.flowOn(Dispatchers.Default)
 
     suspend fun addIncome(amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate) =
         dao.upsertTransaction(TransactionEntity(kind = TransactionKind.INCOME, amount = BudgetEngine.money(amount), date = date, categoryId = category?.id, categoryName = category?.name, note = note))
