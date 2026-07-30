@@ -1,6 +1,7 @@
 package com.kaustubh.budgie.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +25,8 @@ import com.kaustubh.budgie.data.*
 import com.kaustubh.budgie.backup.DriveBackupWorker
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import java.text.DateFormat
 import java.math.BigDecimal
 import java.text.NumberFormat
@@ -136,37 +139,22 @@ private fun transactionColor(kind: TransactionKind): Color = when (kind) { Trans
     if (dialog) CategoryDialog({ dialog = false }) { name, kind, daily, weekly, monthly -> viewModel.category(name, kind, daily, weekly, monthly); dialog = false }
 }
 
+@Composable private fun OverlayShell(title: String, subtitle: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { Surface(Modifier.fillMaxWidth().padding(20.dp), shape = RoundedCornerShape(30.dp), color = Color(0xFF15191F), tonalElevation = 12.dp) { Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) { Column { Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold); Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EA8B0)) }; IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close", tint = Color(0xFFB9C2CA)) } }; content() } } }
+
+@Composable private fun <T> PrettyDropdown(label: String, selected: T, options: List<T>, text: (T) -> String, color: Color = BalanceBlue, onSelect: (T) -> Unit) { var open by remember { mutableStateOf(false) }; Box { OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = color), border = BorderStroke(1.dp, color.copy(alpha = .65f)) ) { Text("$label · ${text(selected)}", modifier = Modifier.weight(1f), maxLines = 1); Icon(Icons.Default.KeyboardArrowDown, null) }; DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(Color(0xFF20262D))) { options.forEach { option -> DropdownMenuItem(text = { Text(text(option), color = if (option == selected) color else Color.White) }, onClick = { onSelect(option); open = false }) } } } }
+
 @Composable private fun CategoryDialog(onDismiss: () -> Unit, onSave: (String, CategoryKind, BigDecimal?, BigDecimal?, BigDecimal?) -> Unit) {
-    var name by remember { mutableStateOf("") }; var expense by remember { mutableStateOf(true) }; var daily by remember { mutableStateOf("") }; var weekly by remember { mutableStateOf("") }; var monthly by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("New category") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-        Row { FilterChip(expense, { expense = true }, { Text("Expense") }); Spacer(Modifier.width(8.dp)); FilterChip(!expense, { expense = false }, { Text("Income") }) }
-        if (expense) { OutlinedTextField(daily, { daily = it }, label = { Text("Daily limit (optional)") }, singleLine = true); OutlinedTextField(weekly, { weekly = it }, label = { Text("Weekly limit (optional)") }, singleLine = true); OutlinedTextField(monthly, { monthly = it }, label = { Text("Monthly limit (optional)") }, singleLine = true) }
-    } }, confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, if (expense) CategoryKind.EXPENSE else CategoryKind.INCOME, daily.toMoney(), weekly.toMoney(), monthly.toMoney()) }) { Text("Save") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+    var name by remember { mutableStateOf("") }; var kind by remember { mutableStateOf(CategoryKind.EXPENSE) }; var daily by remember { mutableStateOf("") }; var weekly by remember { mutableStateOf("") }; var monthly by remember { mutableStateOf("") }
+    OverlayShell("New category", "Create a reusable budget bucket", onDismiss) { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Category name") }, singleLine = true, shape = RoundedCornerShape(16.dp)); PrettyDropdown("Type", kind, CategoryKind.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }, if (kind == CategoryKind.EXPENSE) SpendingAmber else IncomeGreen) { kind = it }; if (kind == CategoryKind.EXPENSE) { Text("Spending limits", fontWeight = FontWeight.Bold, color = SpendingAmber); OutlinedTextField(daily, { daily = it }, Modifier.fillMaxWidth(), label = { Text("Daily limit (optional)") }, singleLine = true, shape = RoundedCornerShape(16.dp)); OutlinedTextField(weekly, { weekly = it }, Modifier.fillMaxWidth(), label = { Text("Weekly limit (optional)") }, singleLine = true, shape = RoundedCornerShape(16.dp)); OutlinedTextField(monthly, { monthly = it }, Modifier.fillMaxWidth(), label = { Text("Monthly limit (optional)") }, singleLine = true, shape = RoundedCornerShape(16.dp)) }; OverlayActions(onDismiss, "Create", name.isNotBlank()) { onSave(name, kind, daily.toMoney(), weekly.toMoney(), monthly.toMoney()) } }
 }
+
+@Composable private fun OverlayActions(onDismiss: () -> Unit, confirm: String, enabled: Boolean, onConfirm: () -> Unit) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { OutlinedButton(onClick = onDismiss, Modifier.weight(1f)) { Text("Cancel") }; Button(onClick = onConfirm, enabled = enabled, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = IncomeGreen, contentColor = Color(0xFF002116))) { Text(confirm, fontWeight = FontWeight.Bold) } }
 
 @Composable private fun EntryDialog(categories: List<CategoryEntity>, onDismiss: () -> Unit, onExpense: (BigDecimal, CategoryEntity, String) -> Unit, onIncome: (BigDecimal, CategoryEntity?, String) -> Unit, onSavings: (BigDecimal, String) -> Unit) {
     var kind by remember { mutableStateOf(TransactionKind.EXPENSE) }; var amount by remember { mutableStateOf("") }; var note by remember { mutableStateOf("") }; var categoryId by remember { mutableStateOf<String?>(null) }
-    val applicable = categories.filter { (kind == TransactionKind.EXPENSE && it.kind == CategoryKind.EXPENSE) || (kind == TransactionKind.INCOME && it.kind == CategoryKind.INCOME) }
+    val applicable = categories.filter { (kind == TransactionKind.EXPENSE && it.kind == CategoryKind.EXPENSE) || (kind == TransactionKind.INCOME && it.kind == CategoryKind.INCOME) }; val category = applicable.firstOrNull { it.id == categoryId }
     LaunchedEffect(kind) { categoryId = null }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Add transaction") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(TransactionKind.EXPENSE to "Expense", TransactionKind.INCOME to "Income", TransactionKind.SAVINGS_DEPOSIT to "Save").forEach { (value, label) ->
-                FilterChip(
-                    selected = kind == value,
-                    onClick = { kind = value },
-                    label = { Text(label, maxLines = 1) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        OutlinedTextField(amount, { amount = it }, label = { Text("Amount") }, singleLine = true)
-        if (kind != TransactionKind.SAVINGS_DEPOSIT) { Text("Category", style = MaterialTheme.typography.labelLarge); applicable.forEach { category -> FilterChip(categoryId == category.id, { categoryId = category.id }, { Text(category.name) }) }; if (applicable.isEmpty()) Text("Create a ${if (kind == TransactionKind.EXPENSE) "expense" else "income"} category first.", style = MaterialTheme.typography.bodySmall) }
-        OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true)
-    } }, confirmButton = { TextButton(enabled = amount.toMoney() != null && (kind == TransactionKind.SAVINGS_DEPOSIT || categoryId != null), onClick = {
-        val value = amount.toMoney() ?: return@TextButton
-        when (kind) { TransactionKind.EXPENSE -> onExpense(value, applicable.first { it.id == categoryId }, note); TransactionKind.INCOME -> onIncome(value, applicable.firstOrNull { it.id == categoryId }, note); TransactionKind.SAVINGS_DEPOSIT -> onSavings(value, note); else -> Unit }; onDismiss()
-    }) { Text("Add") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+    OverlayShell("Add transaction", "Every entry updates your live budget", onDismiss) { PrettyDropdown("Transaction", kind, listOf(TransactionKind.EXPENSE, TransactionKind.INCOME, TransactionKind.SAVINGS_DEPOSIT), { when (it) { TransactionKind.EXPENSE -> "Expense"; TransactionKind.INCOME -> "Income"; else -> "Savings deposit" } }, transactionColor(kind)) { kind = it }; OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text("Amount") }, prefix = { Text("₹ ", color = transactionColor(kind), fontWeight = FontWeight.Bold) }, singleLine = true, shape = RoundedCornerShape(16.dp), textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)); if (kind != TransactionKind.SAVINGS_DEPOSIT) { if (applicable.isEmpty()) Text("Create a ${if (kind == TransactionKind.EXPENSE) "spending" else "income"} category from Categories first.", color = SpendingAmber, style = MaterialTheme.typography.bodySmall) else PrettyDropdown("Category", category ?: applicable.first(), applicable, { it.name }, if (kind == TransactionKind.EXPENSE) SpendingAmber else IncomeGreen) { categoryId = it.id } }; OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Note (optional)") }, singleLine = true, shape = RoundedCornerShape(16.dp)); OverlayActions(onDismiss, "Add transaction", amount.toMoney() != null && (kind == TransactionKind.SAVINGS_DEPOSIT || category != null)) { val value = amount.toMoney() ?: return@OverlayActions; when (kind) { TransactionKind.EXPENSE -> onExpense(value, category!!, note); TransactionKind.INCOME -> onIncome(value, category, note); TransactionKind.SAVINGS_DEPOSIT -> onSavings(value, note); else -> Unit }; onDismiss() } }
 }
 
 private fun String.toMoney(): BigDecimal? = try { BigDecimal(trim()).takeIf { it > BigDecimal.ZERO } } catch (_: NumberFormatException) { null }
