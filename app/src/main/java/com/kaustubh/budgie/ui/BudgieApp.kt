@@ -25,6 +25,11 @@ import java.math.BigDecimal
 import java.text.NumberFormat
 
 private enum class Screen { HOME, HISTORY, CATEGORIES, SUMMARY }
+private val BalanceBlue = Color(0xFF63C7FF)
+private val IncomeGreen = Color(0xFF55E6A5)
+private val SpendingAmber = Color(0xFFFFC766)
+private val AlertRed = Color(0xFFFF7676)
+private val SavingsPurple = Color(0xFFC5AEFF)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,31 +63,34 @@ private fun currency(value: BigDecimal): String = NumberFormat.getCurrencyInstan
 @Composable private fun Home(state: BudgetSnapshot) = LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF04251D), Color.Black, Color.Black))).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     item { Text("This month", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
     item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AmountCard("Available balance", currency(state.balance), Modifier.weight(1f)); AmountCard("Savings", currency(state.savings), Modifier.weight(1f))
+        AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.weight(1f)); AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.weight(1f))
     } }
     item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AmountCard("Income", currency(state.income), Modifier.weight(1f)); AmountCard("Spent", currency(state.expense), Modifier.weight(1f))
+        AmountCard("Income", currency(state.income), IncomeGreen, Modifier.weight(1f)); AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.weight(1f))
     } }
     item { Text("Recent activity", style = MaterialTheme.typography.titleMedium) }
     items(state.transactions.take(8), key = { it.id }) { TransactionRow(it) }
 }
 
-@Composable private fun AmountCard(label: String, amount: String, modifier: Modifier = Modifier) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp)) { Column(Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF123B30), Color(0xFF0A1314)))).padding(16.dp)) { Text(label, style = MaterialTheme.typography.labelMedium, color = Color(0xFFB9C8C2)); Spacer(Modifier.height(4.dp)); Text(amount, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White) } }
+@Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp)) { Column(Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = 0.27f), Color(0xFF0A0E11)))).padding(16.dp)) { Text(label, style = MaterialTheme.typography.labelMedium, color = accent); Spacer(Modifier.height(4.dp)); Text(amount, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White) } }
 @Composable private fun TransactionRow(item: TransactionEntity, delete: (() -> Unit)? = null) = ListItem(
     headlineContent = { Text(item.categoryName ?: item.kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) },
     supportingContent = { Text("${item.date}${if (item.note.isBlank()) "" else " · ${item.note}"}") },
-    leadingContent = { Icon(if (item.kind == TransactionKind.INCOME) Icons.Default.AddCircle else Icons.Default.RemoveCircle, null) },
-    trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Text((if (item.kind == TransactionKind.INCOME) "+" else "−") + currency(item.amount)); if (delete != null) IconButton(onClick = delete) { Icon(Icons.Default.Delete, "Delete") } } }
+    leadingContent = { Icon(if (item.kind == TransactionKind.INCOME) Icons.Default.AddCircle else Icons.Default.RemoveCircle, null, tint = transactionColor(item.kind)) },
+    trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Text((if (item.kind == TransactionKind.INCOME) "+" else "−") + currency(item.amount), color = transactionColor(item.kind), fontWeight = FontWeight.Bold); if (delete != null) IconButton(onClick = delete) { Icon(Icons.Default.Delete, "Delete", tint = AlertRed) } } }
 )
 @Composable private fun History(state: BudgetSnapshot, delete: (String) -> Unit) = LazyColumn(Modifier.fillMaxSize().padding(8.dp)) { item { Text("All transactions", Modifier.padding(8.dp), style = MaterialTheme.typography.titleLarge) }; items(state.transactions, key = { it.id }) { TransactionRow(it) { delete(it.id) }; HorizontalDivider() } }
-@Composable private fun Summary(state: BudgetSnapshot) = Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("All-time summary", style = MaterialTheme.typography.titleLarge); AmountCard("Saved", currency(state.savings)); Text("This month", style = MaterialTheme.typography.titleMedium); Text("Income: ${currency(state.income)}"); Text("Expenses: ${currency(state.expense)}"); Text("Available: ${currency(state.balance)}") }
+@Composable private fun Summary(state: BudgetSnapshot) = Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("All-time summary", style = MaterialTheme.typography.titleLarge); AmountCard("Saved", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed); Text("This month", style = MaterialTheme.typography.titleMedium); SummaryLine("Income", state.income, IncomeGreen); SummaryLine("Expenses", state.expense, SpendingAmber); SummaryLine("Available", state.balance, BalanceBlue) }
+
+@Composable private fun SummaryLine(label: String, amount: BigDecimal, color: Color) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.12f)).padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, color = color, fontWeight = FontWeight.Bold); Text(currency(amount), color = Color.White, fontWeight = FontWeight.Bold) }
+private fun transactionColor(kind: TransactionKind): Color = when (kind) { TransactionKind.INCOME -> IncomeGreen; TransactionKind.EXPENSE -> SpendingAmber; TransactionKind.SAVINGS_DEPOSIT -> SavingsPurple; TransactionKind.SAVINGS_WITHDRAWAL -> AlertRed }
 
 @Composable private fun Categories(categories: List<CategoryEntity>, viewModel: BudgieViewModel) {
     var dialog by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {
         item { Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("Categories", style = MaterialTheme.typography.titleLarge); TextButton(onClick = { dialog = true }) { Text("Add category") } } }
         items(categories, key = { it.id }) { category ->
-            ListItem(headlineContent = { Text(category.name) }, supportingContent = { Text(category.kind.name.lowercase() + " · " + listOfNotNull(category.dailyLimit?.let { "Daily ${currency(it)}" }, category.weeklyLimit?.let { "Weekly ${currency(it)}" }, category.monthlyLimit?.let { "Monthly ${currency(it)}" }).ifEmpty { listOf("No limits") }.joinToString(" · ")) })
+            ListItem(headlineContent = { Text(category.name, color = if (category.kind == CategoryKind.INCOME) IncomeGreen else SpendingAmber) }, supportingContent = { Text(category.kind.name.lowercase() + " · " + listOfNotNull(category.dailyLimit?.let { "Daily ${currency(it)}" }, category.weeklyLimit?.let { "Weekly ${currency(it)}" }, category.monthlyLimit?.let { "Monthly ${currency(it)}" }).ifEmpty { listOf("No limits") }.joinToString(" · ")) })
             HorizontalDivider()
         }
     }
