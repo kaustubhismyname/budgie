@@ -105,16 +105,16 @@ private fun currency(value: BigDecimal): String = currencyFormatter.get().format
     }
 }
 
-@Composable private fun MetricGrid(state: BudgetSnapshot) = BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.verticalGradient(listOf(Color(0xFF073426), Color(0xFF03130E), Color.Black))).padding(10.dp)) {
+@Composable private fun MetricGrid(state: BudgetSnapshot) = BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.verticalGradient(listOf(Color(0xFF063021), Color(0xFF03160E), Color.Black))).padding(10.dp)) {
     val cellWidth = (maxWidth - 12.dp) / 2
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCell(cellWidth) { AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.fillMaxSize()) }
-            MetricCell(cellWidth) { AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.fillMaxSize()) }
+            MetricCell(cellWidth) { AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.fillMaxSize(), vibrant = true) }
+            MetricCell(cellWidth) { AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.fillMaxSize(), vibrant = true) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCell(cellWidth) { AmountCard("Income", currency(state.income), IncomeGreen, Modifier.fillMaxSize()) }
-            MetricCell(cellWidth) { AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.fillMaxSize()) }
+            MetricCell(cellWidth) { AmountCard("Income", currency(state.income), IncomeGreen, Modifier.fillMaxSize(), vibrant = true) }
+            MetricCell(cellWidth) { AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.fillMaxSize(), vibrant = true) }
         }
     }
 }
@@ -128,7 +128,15 @@ private fun currency(value: BigDecimal): String = currencyFormatter.get().format
     }
 }
 
-@Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp)) { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = 0.20f), Color(0xFF0B0E11)))).padding(16.dp)) { Text(label, Modifier.align(Alignment.TopStart), style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(amount, Modifier.align(Alignment.BottomStart), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip) } }
+private fun heroCardGradient(accent: Color): List<Color> = when (accent) {
+    BalanceBlue -> listOf(Color(0xFF11516F), Color(0xFF102A38), Color(0xFF0A1114))
+    SavingsPurple -> listOf(Color(0xFF4A2E82), Color(0xFF261A43), Color(0xFF100E18))
+    IncomeGreen -> listOf(Color(0xFF0B6746), Color(0xFF103D2D), Color(0xFF09140F))
+    SpendingAmber -> listOf(Color(0xFF714814), Color(0xFF3E280E), Color(0xFF171109))
+    else -> listOf(Color(0xFF682635), Color(0xFF35131B), Color(0xFF180A0D))
+}
+
+@Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier, vibrant: Boolean = false) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), border = if (vibrant) BorderStroke(1.dp, accent.copy(alpha = 0.48f)) else null, shape = RoundedCornerShape(22.dp)) { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(if (vibrant) heroCardGradient(accent) else listOf(accent.copy(alpha = 0.20f), Color(0xFF0B0E11)))).padding(16.dp)) { Text(label, Modifier.align(Alignment.TopStart), style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(amount, Modifier.align(Alignment.BottomStart), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip) } }
 @Composable private fun TransactionRow(item: TransactionEntity, delete: (() -> Unit)? = null) = ListItem(
     headlineContent = { Text(item.categoryName ?: item.kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) },
     supportingContent = { Text("${item.date}${if (item.note.isBlank()) "" else " · ${item.note}"}") },
