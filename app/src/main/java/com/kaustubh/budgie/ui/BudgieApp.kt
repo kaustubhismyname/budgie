@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaustubh.budgie.BudgieViewModel
@@ -108,15 +109,16 @@ private fun currency(value: BigDecimal): String = currencyFormatter.get().format
     val cellWidth = (maxWidth - 12.dp) / 2
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.requiredWidth(cellWidth).height(112.dp))
-            AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.requiredWidth(cellWidth).height(112.dp))
+            MetricCell(cellWidth) { AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.fillMaxSize()) }
+            MetricCell(cellWidth) { AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.fillMaxSize()) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AmountCard("Income", currency(state.income), IncomeGreen, Modifier.requiredWidth(cellWidth).height(112.dp))
-            AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.requiredWidth(cellWidth).height(112.dp))
+            MetricCell(cellWidth) { AmountCard("Income", currency(state.income), IncomeGreen, Modifier.fillMaxSize()) }
+            MetricCell(cellWidth) { AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.fillMaxSize()) }
         }
     }
 }
+@Composable private fun MetricCell(width: androidx.compose.ui.unit.Dp, content: @Composable BoxScope.() -> Unit) = Box(Modifier.requiredWidth(width).height(112.dp).clip(RoundedCornerShape(22.dp)), content = content)
 
 @Composable private fun InsightCard(insight: BudgetInsight) {
     val color = when (insight.tone) { InsightTone.POSITIVE -> IncomeGreen; InsightTone.WARNING -> SpendingAmber; InsightTone.DANGER -> AlertRed; InsightTone.INFO -> BalanceBlue }
@@ -126,7 +128,7 @@ private fun currency(value: BigDecimal): String = currencyFormatter.get().format
     }
 }
 
-@Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp)) { Column(Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = 0.27f), Color(0xFF0A0E11)))).padding(16.dp)) { Text(label, style = MaterialTheme.typography.labelMedium, color = accent); Spacer(Modifier.height(4.dp)); Text(amount, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White) } }
+@Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp)) { Column(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = 0.27f), Color(0xFF0A0E11)))).padding(16.dp)) { Text(label, style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.height(4.dp)); Text(amount, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip) } }
 @Composable private fun TransactionRow(item: TransactionEntity, delete: (() -> Unit)? = null) = ListItem(
     headlineContent = { Text(item.categoryName ?: item.kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) },
     supportingContent = { Text("${item.date}${if (item.note.isBlank()) "" else " · ${item.note}"}") },
