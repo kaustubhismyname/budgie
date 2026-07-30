@@ -14,10 +14,15 @@ data class BudgetSnapshot(
     val expense: BigDecimal = BudgetEngine.zero,
     val transactions: List<TransactionEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
+    val recurringBills: List<RecurringBillEntity> = emptyList(),
+    val insights: List<BudgetInsight> = emptyList(),
 )
 
+enum class InsightTone { POSITIVE, WARNING, DANGER, INFO }
+data class BudgetInsight(val title: String, val message: String, val tone: InsightTone)
+
 class BudgieRepository(private val dao: BudgieDao) {
-    val snapshot: Flow<BudgetSnapshot> = combine(dao.transactions(), dao.categories()) { transactions, categories ->
+    val snapshot: Flow<BudgetSnapshot> = combine(dao.transactions(), dao.categories(), dao.recurringBills()) { transactions, categories, bills ->
         val currentMonth = YearMonth.now()
         val current = transactions.filter { YearMonth.from(it.date) == currentMonth }
         fun sum(kind: TransactionKind, source: List<TransactionEntity> = transactions) =
@@ -26,6 +31,20 @@ class BudgieRepository(private val dao: BudgieDao) {
         val expenses = sum(TransactionKind.EXPENSE, current)
         val deposits = sum(TransactionKind.SAVINGS_DEPOSIT, current)
         val withdrawals = sum(TransactionKind.SAVINGS_WITHDRAWAL)
+        val categorySpend = current.filter { it.kind == TransactionKind.EXPENSE || it.kind == TransactionKind.SAVINGS_WITHDRAWAL }.groupBy { it.categoryId }.mapValues { (_, items) -> items.fold(BudgetEngine.zero) { total, item -> total + item.amount } }
+        val insights = buildList {
+            categories.filter { it.kind == CategoryKind.EXPENSE && it.monthlyLimit != null }.forEach { category ->
+                val spent = categorySpend[category.id] ?: BudgetEngine.zero
+                val limit = category.monthlyLimit ?: return@forEach
+                when {
+                    spent >= limit -> add(BudgetInsight("${category.name} is over budget", "${spent.toPlainString()} spent against a ${limit.toPlainString()} monthly limit.", InsightTone.DANGER))
+                    spent >= limit * BigDecimal("0.80") -> add(BudgetInsight("${category.name} is nearly full", "You've used over 80% of its monthly budget.", InsightTone.WARNING))
+                }
+            }
+            if (withdrawals > BudgetEngine.zero) add(BudgetInsight("Savings is funding expenses", "${withdrawals.toPlainString()} has been drawn from savings for over-limit spending.", InsightTone.DANGER))
+            if (income > BudgetEngine.zero && deposits > BudgetEngine.zero) add(BudgetInsight("Saving this month", "You've set aside ${(deposits.divide(income, 2, java.math.RoundingMode.HALF_UP) * BigDecimal(100)).toPlainString()}% of your income.", InsightTone.POSITIVE))
+            bills.filter { isDueSoon(it, LocalDate.now()) }.forEach { add(BudgetInsight("Upcoming: ${it.title}", "${it.amount.toPlainString()} is due soon.", InsightTone.INFO)) }
+        }
         BudgetSnapshot(
             balance = BudgetEngine.money(income - expenses - deposits),
             savings = BudgetEngine.money(sum(TransactionKind.SAVINGS_DEPOSIT) - withdrawals),
@@ -33,6 +52,8 @@ class BudgieRepository(private val dao: BudgieDao) {
             expense = BudgetEngine.money(expenses + current.filter { it.kind == TransactionKind.SAVINGS_WITHDRAWAL }.fold(BudgetEngine.zero) { total, it -> total + it.amount }),
             transactions = transactions,
             categories = categories,
+            recurringBills = bills,
+            insights = insights,
         )
     }
 
@@ -54,5 +75,11 @@ class BudgieRepository(private val dao: BudgieDao) {
     }
 
     suspend fun saveCategory(category: CategoryEntity) = dao.upsertCategory(category)
+    suspend fun saveRecurringBill(bill: RecurringBillEntity) = dao.upsertRecurringBill(bill)
     suspend fun deleteTransaction(id: String) = dao.deleteTransaction(id)
+
+    private fun isDueSoon(bill: RecurringBillEntity, today: LocalDate): Boolean = when (bill.recurrence) {
+        Recurrence.MONTHLY -> bill.dueDay in today.dayOfMonth..minOf(today.lengthOfMonth(), today.dayOfMonth + 3)
+        Recurrence.WEEKLY -> bill.dueDay in today.dayOfWeek.value..minOf(7, today.dayOfWeek.value + 3)
+    }
 }

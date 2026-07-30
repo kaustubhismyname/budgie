@@ -70,6 +70,24 @@ private fun currency(value: BigDecimal): String = NumberFormat.getCurrencyInstan
     } }
     item { Text("Recent activity", style = MaterialTheme.typography.titleMedium) }
     items(state.transactions.take(8), key = { it.id }) { TransactionRow(it) }
+    if (state.insights.isNotEmpty()) {
+        item { Text("Smart alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        items(state.insights) { InsightCard(it) }
+    }
+    if (state.recurringBills.isNotEmpty()) {
+        item { Text("Recurring bills", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        items(state.recurringBills, key = { it.id }) { bill ->
+            ListItem(headlineContent = { Text(bill.title) }, supportingContent = { Text("${bill.recurrence.name.lowercase().replaceFirstChar(Char::uppercase)} · due ${bill.dueDay}") }, leadingContent = { Icon(Icons.Default.EventRepeat, null, tint = SavingsPurple) }, trailingContent = { Text(currency(bill.amount), color = SpendingAmber, fontWeight = FontWeight.Bold) })
+        }
+    }
+}
+
+@Composable private fun InsightCard(insight: BudgetInsight) {
+    val color = when (insight.tone) { InsightTone.POSITIVE -> IncomeGreen; InsightTone.WARNING -> SpendingAmber; InsightTone.DANGER -> AlertRed; InsightTone.INFO -> BalanceBlue }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(color.copy(alpha = 0.14f)).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(if (insight.tone == InsightTone.DANGER) Icons.Default.Warning else Icons.Default.AutoAwesome, null, tint = color)
+        Column { Text(insight.title, color = color, fontWeight = FontWeight.Bold); Text(insight.message, style = MaterialTheme.typography.bodySmall) }
+    }
 }
 
 @Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp)) { Column(Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = 0.27f), Color(0xFF0A0E11)))).padding(16.dp)) { Text(label, style = MaterialTheme.typography.labelMedium, color = accent); Spacer(Modifier.height(4.dp)); Text(amount, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White) } }

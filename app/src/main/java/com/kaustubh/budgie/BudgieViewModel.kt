@@ -7,6 +7,8 @@ import com.kaustubh.budgie.data.BudgieDatabase
 import com.kaustubh.budgie.data.BudgieRepository
 import com.kaustubh.budgie.data.CategoryEntity
 import com.kaustubh.budgie.data.CategoryKind
+import com.kaustubh.budgie.data.RecurringBillEntity
+import com.kaustubh.budgie.data.Recurrence
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -26,4 +28,7 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
         repository.saveCategory(CategoryEntity(name = name.trim(), kind = kind, dailyLimit = daily, weeklyLimit = weekly, monthlyLimit = monthly))
     }
     fun deleteTransaction(id: String) = viewModelScope.launch { repository.deleteTransaction(id) }
+    fun recurringBill(title: String, amount: BigDecimal, recurrence: Recurrence, dueDay: Int) = viewModelScope.launch {
+        repository.saveRecurringBill(RecurringBillEntity(title = title.trim(), amount = amount, recurrence = recurrence, dueDay = dueDay))
+    }
 }

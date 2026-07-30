@@ -22,8 +22,10 @@ class Converters {
     @TypeConverter fun stringToDate(value: String?): LocalDate? = value?.let(LocalDate::parse)
     @TypeConverter fun categoryKindToString(value: CategoryKind?): String? = value?.name
     @TypeConverter fun transactionKindToString(value: TransactionKind?): String? = value?.name
+    @TypeConverter fun recurrenceToString(value: Recurrence?): String? = value?.name
     @TypeConverter fun stringToCategoryKind(value: String?): CategoryKind? = value?.let(CategoryKind::valueOf)
     @TypeConverter fun stringToTransactionKind(value: String?): TransactionKind? = value?.let(TransactionKind::valueOf)
+    @TypeConverter fun stringToRecurrence(value: String?): Recurrence? = value?.let(Recurrence::valueOf)
 }
 
 @Dao
@@ -32,6 +34,9 @@ interface BudgieDao {
     @Query("SELECT * FROM categories WHERE id = :id") suspend fun category(id: String): CategoryEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertCategory(category: CategoryEntity)
     @Query("SELECT * FROM transactions ORDER BY date DESC, createdAt DESC") fun transactions(): Flow<List<TransactionEntity>>
+    @Query("SELECT * FROM recurring_bills WHERE active = 1 ORDER BY dueDay, title") fun recurringBills(): Flow<List<RecurringBillEntity>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertRecurringBill(bill: RecurringBillEntity)
+    @Query("SELECT * FROM recurring_bills") suspend fun allRecurringBills(): List<RecurringBillEntity>
     @Query("SELECT * FROM transactions WHERE categoryId = :categoryId AND kind = 'EXPENSE'") suspend fun expensesFor(categoryId: String): List<TransactionEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTransaction(transaction: TransactionEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTransactions(transactions: List<TransactionEntity>)
@@ -43,14 +48,14 @@ interface BudgieDao {
     @Transaction suspend fun replaceAll(categories: List<CategoryEntity>, transactions: List<TransactionEntity>) { clearTransactions(); clearCategories(); upsertTransactions(transactions); categories.forEach { upsertCategory(it) } }
 }
 
-@Database(entities = [CategoryEntity::class, TransactionEntity::class], version = 1, exportSchema = true)
+@Database(entities = [CategoryEntity::class, TransactionEntity::class, RecurringBillEntity::class], version = 2, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class BudgieDatabase : RoomDatabase() {
     abstract fun dao(): BudgieDao
     companion object {
         @Volatile private var instance: BudgieDatabase? = null
         fun get(context: Context): BudgieDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, BudgieDatabase::class.java, "budgie.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, BudgieDatabase::class.java, "budgie.db").fallbackToDestructiveMigration().build().also { instance = it }
         }
     }
 }

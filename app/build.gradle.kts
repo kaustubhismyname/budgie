@@ -52,6 +52,7 @@ dependencies {
     implementation("androidx.glance:glance-material3:1.1.1")
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("com.google.api-client:google-api-client-android:2.7.2")
+    implementation("com.google.http-client:google-http-client-android:1.45.0")
     implementation("com.google.apis:google-api-services-drive:v3-rev20240628-2.0.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlin:kotlin-test:2.1.0")
