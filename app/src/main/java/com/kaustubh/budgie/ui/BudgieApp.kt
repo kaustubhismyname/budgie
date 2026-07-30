@@ -89,12 +89,7 @@ private fun currency(value: BigDecimal): String = currencyFormatter.get().format
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun Home(state: BudgetSnapshot) = LazyColumn(Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 100.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     stickyHeader { Box(Modifier.fillMaxWidth().background(Color.Black).padding(top = 16.dp, bottom = 4.dp)) { Text("This month", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
-    item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.weight(1f).height(112.dp)); AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.weight(1f).height(112.dp))
-    } }
-    item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AmountCard("Income", currency(state.income), IncomeGreen, Modifier.weight(1f).height(112.dp)); AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.weight(1f).height(112.dp))
-    } }
+    item { MetricGrid(state) }
     item { Text("Recent activity", style = MaterialTheme.typography.titleMedium) }
     items(state.transactions, key = { it.id }, contentType = { "transaction" }) { TransactionRow(it) }
     if (state.insights.isNotEmpty()) {
@@ -105,6 +100,20 @@ private fun currency(value: BigDecimal): String = currencyFormatter.get().format
         item { Text("Recurring bills", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
         items(state.recurringBills, key = { it.id }, contentType = { "bill" }) { bill ->
             ListItem(headlineContent = { Text(bill.title) }, supportingContent = { Text("${bill.recurrence.name.lowercase().replaceFirstChar(Char::uppercase)} · due ${bill.dueDay}") }, leadingContent = { Icon(Icons.Default.EventRepeat, null, tint = SavingsPurple) }, trailingContent = { Text(currency(bill.amount), color = SpendingAmber, fontWeight = FontWeight.Bold) })
+        }
+    }
+}
+
+@Composable private fun MetricGrid(state: BudgetSnapshot) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val cellWidth = (maxWidth - 12.dp) / 2
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.requiredWidth(cellWidth).height(112.dp))
+            AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.requiredWidth(cellWidth).height(112.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AmountCard("Income", currency(state.income), IncomeGreen, Modifier.requiredWidth(cellWidth).height(112.dp))
+            AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.requiredWidth(cellWidth).height(112.dp))
         }
     }
 }
