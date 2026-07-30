@@ -105,7 +105,7 @@ private fun currency(value: BigDecimal): String = currencyFormatter.get().format
     }
 }
 
-@Composable private fun MetricGrid(state: BudgetSnapshot) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+@Composable private fun MetricGrid(state: BudgetSnapshot) = BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.verticalGradient(listOf(Color(0xFF073426), Color(0xFF03130E), Color.Black))).padding(10.dp)) {
     val cellWidth = (maxWidth - 12.dp) / 2
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -128,7 +128,7 @@ private fun currency(value: BigDecimal): String = currencyFormatter.get().format
     }
 }
 
-@Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp)) { Column(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = 0.27f), Color(0xFF0A0E11)))).padding(16.dp)) { Text(label, style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis); Spacer(Modifier.height(4.dp)); Text(amount, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip) } }
+@Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp)) { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = 0.20f), Color(0xFF0B0E11)))).padding(16.dp)) { Text(label, Modifier.align(Alignment.TopStart), style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(amount, Modifier.align(Alignment.BottomStart), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip) } }
 @Composable private fun TransactionRow(item: TransactionEntity, delete: (() -> Unit)? = null) = ListItem(
     headlineContent = { Text(item.categoryName ?: item.kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) },
     supportingContent = { Text("${item.date}${if (item.note.isBlank()) "" else " · ${item.note}"}") },

@@ -2,7 +2,6 @@ package com.kaustubh.budgie.domain
 
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -29,7 +28,7 @@ object BudgetEngine {
     fun availableForBalance(limits: Limits, spend: List<CategorySpend>, date: LocalDate): BigDecimal {
         val candidates = listOfNotNull(
             limits.daily?.minus(spend.filter { it.date == date }.sumOf { it.amount }),
-            limits.weekly?.minus(spend.filter { sameWeek(it.date, date) }.sumOf { it.amount }),
+            limits.weekly?.minus(spend.filter { sameBudgetWeek(it.date, date) }.sumOf { it.amount }),
             limits.monthly?.minus(spend.filter { YearMonth.from(it.date) == YearMonth.from(date) }.sumOf { it.amount }),
         )
         return money((candidates.minOrNull() ?: BigDecimal("999999999.99")).max(BigDecimal.ZERO))
@@ -41,7 +40,9 @@ object BudgetEngine {
         return ExpenseSplit(money(balancePart), money(amount - balancePart))
     }
 
-    private fun sameWeek(left: LocalDate, right: LocalDate): Boolean =
-        left.minusDays((left.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong()) ==
-            right.minusDays((right.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong())
+    /** Fixed budgeting weeks: days 1–7, 8–14, 15–21, then 22 through month-end. */
+    private fun sameBudgetWeek(left: LocalDate, right: LocalDate): Boolean =
+        YearMonth.from(left) == YearMonth.from(right) && budgetWeek(left) == budgetWeek(right)
+
+    private fun budgetWeek(date: LocalDate): Int = ((date.dayOfMonth - 1) / 7).coerceAtMost(3)
 }

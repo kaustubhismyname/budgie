@@ -10,7 +10,7 @@ import java.util.UUID
 
 enum class CategoryKind { EXPENSE, INCOME }
 enum class TransactionKind { EXPENSE, INCOME, SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL }
-enum class Recurrence { WEEKLY, MONTHLY }
+enum class Recurrence { MONTHLY }
 
 @Entity(tableName = "categories", indices = [Index(value = ["kind", "name"], unique = true)])
 data class CategoryEntity(
@@ -47,7 +47,7 @@ data class RecurringBillEntity(
     val categoryId: String? = null,
     val categoryName: String? = null,
     val recurrence: Recurrence = Recurrence.MONTHLY,
-    /** Day of month for monthly bills; weekday (1=Monday) for weekly bills. */
+    /** Day of month for a recurring monthly bill. */
     val dueDay: Int,
     val active: Boolean = true,
 )

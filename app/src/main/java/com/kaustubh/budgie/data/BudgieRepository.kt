@@ -87,6 +87,5 @@ class BudgieRepository(private val dao: BudgieDao) {
 
     private fun isDueSoon(bill: RecurringBillEntity, today: LocalDate): Boolean = when (bill.recurrence) {
         Recurrence.MONTHLY -> bill.dueDay in today.dayOfMonth..minOf(today.lengthOfMonth(), today.dayOfMonth + 3)
-        Recurrence.WEEKLY -> bill.dueDay in today.dayOfWeek.value..minOf(7, today.dayOfWeek.value + 3)
     }
 }
