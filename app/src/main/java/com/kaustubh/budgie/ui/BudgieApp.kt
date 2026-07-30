@@ -150,7 +150,16 @@ private fun transactionColor(kind: TransactionKind): Color = when (kind) { Trans
     val applicable = categories.filter { (kind == TransactionKind.EXPENSE && it.kind == CategoryKind.EXPENSE) || (kind == TransactionKind.INCOME && it.kind == CategoryKind.INCOME) }
     LaunchedEffect(kind) { categoryId = null }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Add transaction") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(TransactionKind.EXPENSE to "Expense", TransactionKind.INCOME to "Income", TransactionKind.SAVINGS_DEPOSIT to "Save").forEach { (value, label) -> FilterChip(kind == value, { kind = value }, { Text(label) }) } }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(TransactionKind.EXPENSE to "Expense", TransactionKind.INCOME to "Income", TransactionKind.SAVINGS_DEPOSIT to "Save").forEach { (value, label) ->
+                FilterChip(
+                    selected = kind == value,
+                    onClick = { kind = value },
+                    label = { Text(label, maxLines = 1) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
         OutlinedTextField(amount, { amount = it }, label = { Text("Amount") }, singleLine = true)
         if (kind != TransactionKind.SAVINGS_DEPOSIT) { Text("Category", style = MaterialTheme.typography.labelLarge); applicable.forEach { category -> FilterChip(categoryId == category.id, { categoryId = category.id }, { Text(category.name) }) }; if (applicable.isEmpty()) Text("Create a ${if (kind == TransactionKind.EXPENSE) "expense" else "income"} category first.", style = MaterialTheme.typography.bodySmall) }
         OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, singleLine = true)
