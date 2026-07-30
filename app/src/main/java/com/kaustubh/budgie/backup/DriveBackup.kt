@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.google.api.client.extensions.android.http.AndroidHttp
@@ -43,5 +44,8 @@ class DriveBackupWorker(context: Context, parameters: WorkerParameters) : Corout
         private const val PREFS = "drive_backup"; private const val ACCOUNT = "account"; private const val LAST_SUCCESS = "last_success"
         fun connect(context: Context, accountName: String) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(ACCOUNT, accountName).apply(); schedule(context) }
         fun schedule(context: Context) { WorkManager.getInstance(context).enqueueUniquePeriodicWork("daily-drive-backup", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<DriveBackupWorker>(24, TimeUnit.HOURS).build()) }
+        fun backupNow(context: Context) { WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<DriveBackupWorker>().build()) }
+        fun account(context: Context): String? = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(ACCOUNT, null)
+        fun lastSuccess(context: Context): Long = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(LAST_SUCCESS, 0)
     }
 }

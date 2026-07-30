@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.kaustubh.budgie.widget.BudgieWidgetReceiver
+import com.kaustubh.budgie.backup.DriveBackupWorker
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -31,4 +32,6 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
     fun recurringBill(title: String, amount: BigDecimal, recurrence: Recurrence, dueDay: Int) = viewModelScope.launch {
         repository.saveRecurringBill(RecurringBillEntity(title = title.trim(), amount = amount, recurrence = recurrence, dueDay = dueDay))
     }
+    fun connectDrive(accountName: String) = DriveBackupWorker.connect(getApplication(), accountName)
+    fun backupNow() = DriveBackupWorker.backupNow(getApplication())
 }

@@ -6,13 +6,26 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kaustubh.budgie.ui.BudgieApp
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.Scope
+import com.google.api.services.drive.DriveScopes
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); enableEdgeToEdge()
-        setContent { MaterialTheme(colorScheme = budgieColorScheme()) { BudgieApp(viewModel()) } }
+        setContent { MaterialTheme(colorScheme = budgieColorScheme()) {
+            val model: BudgieViewModel = viewModel()
+            val signIn = remember { GoogleSignIn.getClient(this@MainActivity, GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).requestEmail().requestScopes(Scope(DriveScopes.DRIVE_APPDATA)).build()) }
+            val connectDrive = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> GoogleSignIn.getSignedInAccountFromIntent(result.data).result?.email?.let(model::connectDrive) }
+            BudgieApp(model, onConnectDrive = { connectDrive.launch(signIn.signInIntent) })
+        } }
     }
 }
 

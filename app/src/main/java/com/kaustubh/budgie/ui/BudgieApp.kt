@@ -21,10 +21,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaustubh.budgie.BudgieViewModel
 import com.kaustubh.budgie.data.*
+import com.kaustubh.budgie.backup.DriveBackupWorker
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import java.text.DateFormat
 import java.math.BigDecimal
 import java.text.NumberFormat
 
-private enum class Screen { HOME, HISTORY, CATEGORIES, SUMMARY }
+private enum class Screen { HOME, HISTORY, CATEGORIES, SUMMARY, SETTINGS }
 private val BalanceBlue = Color(0xFF63C7FF)
 private val IncomeGreen = Color(0xFF55E6A5)
 private val SpendingAmber = Color(0xFFFFC766)
@@ -33,13 +37,13 @@ private val SavingsPurple = Color(0xFFC5AEFF)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BudgieApp(viewModel: BudgieViewModel) {
+fun BudgieApp(viewModel: BudgieViewModel, onConnectDrive: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var showEntry by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         containerColor = Color.Black,
-        topBar = { TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black), title = { Text("Budgie", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary) }) },
+        topBar = { TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black), title = { Text("Budgie", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary) }, actions = { IconButton(onClick = { screen = Screen.SETTINGS }) { Icon(Icons.Default.Tune, "Settings", tint = MaterialTheme.colorScheme.onSurface) } }) },
         floatingActionButton = { FloatingActionButton(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, onClick = { showEntry = true }) { Icon(Icons.Default.Add, "Add transaction") } },
         bottomBar = { NavigationBar(containerColor = Color(0xFF080B0D), tonalElevation = 0.dp) { listOf(
             Screen.HOME to Icons.Default.Home, Screen.HISTORY to Icons.Default.List,
@@ -52,10 +56,27 @@ fun BudgieApp(viewModel: BudgieViewModel) {
                 Screen.HISTORY -> History(state, viewModel::deleteTransaction)
                 Screen.CATEGORIES -> Categories(state.categories, viewModel)
                 Screen.SUMMARY -> Summary(state)
+                Screen.SETTINGS -> Settings(viewModel, onConnectDrive)
             }
         }
     }
     if (showEntry) EntryDialog(state.categories, onDismiss = { showEntry = false }, onExpense = viewModel::expense, onIncome = viewModel::income, onSavings = viewModel::save)
+}
+
+@Composable private fun Settings(viewModel: BudgieViewModel, onConnectDrive: () -> Unit) {
+    val context = LocalContext.current
+    val account = remember { DriveBackupWorker.account(context) }
+    val lastBackup = remember { DriveBackupWorker.lastSuccess(context) }
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Text("Settings & backup", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        item { Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101619)), shape = RoundedCornerShape(22.dp)) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Icon(Icons.Default.CloudSync, null, tint = BalanceBlue); Text("Google Drive backup", fontWeight = FontWeight.Bold) }
+            Text(if (account == null) "Connect Google Drive to keep a private daily JSON backup." else "Connected as $account. Daily backups are scheduled.", style = MaterialTheme.typography.bodySmall)
+            if (lastBackup > 0) Text("Last successful backup: ${DateFormat.getDateTimeInstance().format(lastBackup)}", color = IncomeGreen, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = onConnectDrive) { Text(if (account == null) "Connect Drive" else "Change account") }; if (account != null) OutlinedButton(onClick = viewModel::backupNow) { Text("Back up now") } }
+        } } }
+        item { Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101619)), shape = RoundedCornerShape(22.dp)) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { Text("Your data", fontWeight = FontWeight.Bold); Text("Budgie keeps your ledger on this device. Drive backups use your private app-data folder and are never visible to other apps.", style = MaterialTheme.typography.bodySmall) } } }
+    }
 }
 
 private fun currency(value: BigDecimal): String = NumberFormat.getCurrencyInstance().format(value)
