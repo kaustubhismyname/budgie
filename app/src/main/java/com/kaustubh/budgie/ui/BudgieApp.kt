@@ -10,7 +10,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,8 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -305,34 +302,29 @@ private fun categoryUsage(transactions: List<TransactionEntity>, categoryId: Str
 }
 
 @Composable private fun CategoryCard(category: CategoryEntity, usage: CategoryUsage, onEdit: () -> Unit) {
-    val limitCount = listOf(category.dailyLimit, category.weeklyLimit, category.monthlyLimit).count { it != null }
-    val cardHeight = when { category.kind == CategoryKind.INCOME -> 126.dp; limitCount == 1 -> 146.dp; limitCount == 2 -> 172.dp; else -> 198.dp }
     val pieColor = category.cardColor()
-    Card(Modifier.fillMaxWidth().height(cardHeight).clickable(onClick = onEdit), colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
+    Card(Modifier.fillMaxWidth().height(204.dp).clickable(onClick = onEdit), colors = CardDefaults.cardColors(containerColor = Color.Transparent), shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, Color.White.copy(alpha = .16f))) {
         Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color(0xD0141A20)))).padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) { Text(category.name, modifier = Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Default.Edit, "Edit ${category.name}", tint = Color.White.copy(alpha = .82f), modifier = Modifier.size(16.dp)) }
             Text(if (category.kind == CategoryKind.EXPENSE) "Spending" else "Income", color = Color.White.copy(alpha = .74f), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-            if (category.kind == CategoryKind.EXPENSE && listOf(category.dailyLimit, category.weeklyLimit, category.monthlyLimit).any { it != null }) {
+            if (category.kind == CategoryKind.EXPENSE) {
                 Spacer(Modifier.height(1.dp))
                 category.dailyLimit?.let { LimitUsage("Daily", usage.daily, it, pieColor) }
-                category.weeklyLimit?.let { LimitUsage("Weekly", usage.weekly, it, pieColor) }
-                category.monthlyLimit?.let { LimitUsage("Monthly", usage.monthly, it, pieColor) }
+                if (category.dailyLimit == null) LimitUsage("Daily", usage.daily, null, pieColor)
+                LimitUsage("Weekly", usage.weekly, category.weeklyLimit, pieColor)
+                LimitUsage("Monthly", usage.monthly, category.monthlyLimit, pieColor)
             } else Spacer(Modifier.weight(1f))
-            if (category.kind == CategoryKind.INCOME) Text("Income tracking category", color = Color.White.copy(alpha = .78f), style = MaterialTheme.typography.bodySmall) else if (listOf(category.dailyLimit, category.weeklyLimit, category.monthlyLimit).all { it == null }) Text("No limits set", color = Color.White.copy(alpha = .78f), style = MaterialTheme.typography.bodySmall)
+            if (category.kind == CategoryKind.INCOME) Text("Income tracking category", color = Color.White.copy(alpha = .78f), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
-@Composable private fun LimitUsage(label: String, used: BigDecimal, limit: BigDecimal, color: Color) {
-    val fraction = if (limit > BigDecimal.ZERO) used.divide(limit, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f) else 0f
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HollowPie(fraction, color)
-        Column { Text(label, color = Color.White.copy(alpha = .82f), style = MaterialTheme.typography.labelSmall); Text("${(fraction * 100).toInt()}% used", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold) }
+@Composable private fun LimitUsage(label: String, used: BigDecimal, limit: BigDecimal?, color: Color) {
+    val fraction = if (limit != null && limit > BigDecimal.ZERO) used.divide(limit, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f) else 0f
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, color = if (limit == null) Color.White.copy(alpha = .38f) else Color.White.copy(alpha = .82f), style = MaterialTheme.typography.labelSmall); Text(if (limit == null) "Not set" else "${(fraction * 100).toInt()}% used", color = if (limit == null) Color.White.copy(alpha = .38f) else Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold) }
+        if (limit == null) Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = .10f))) else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp)), color = color, trackColor = Color.White.copy(alpha = .13f), drawStopIndicator = {})
     }
-}
-
-@Composable private fun HollowPie(fraction: Float, color: Color) = Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-    Canvas(Modifier.fillMaxSize()) { val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round); drawArc(Color.White.copy(alpha = .13f), -90f, 360f, false, style = stroke); drawArc(color, -90f, fraction * 360f, false, style = stroke) }
 }
 
 @Composable private fun OverlayShell(title: String, subtitle: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) { Surface(Modifier.fillMaxWidth().padding(20.dp), shape = RoundedCornerShape(30.dp), color = Color(0xFF15191F), contentColor = Color(0xFFF0F2F4), tonalElevation = 12.dp) { Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) { Column { Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold); Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EA8B0)) }; IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close", tint = Color(0xFFB9C2CA)) } }; content() } } }
