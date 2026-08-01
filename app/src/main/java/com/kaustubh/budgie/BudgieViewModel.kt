@@ -43,6 +43,8 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
     val allCategories = dao.allCategoriesFlow().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val displayCurrencyMutable = MutableStateFlow(UserPreferences.currency(application))
     val displayCurrency = displayCurrencyMutable.asStateFlow()
+    private val currencyRefreshingMutable = MutableStateFlow(false)
+    val currencyRefreshing = currencyRefreshingMutable.asStateFlow()
     init {
         if (displayCurrencyMutable.value.code != "INR" && System.currentTimeMillis() - displayCurrencyMutable.value.updatedAt > 24 * 60 * 60 * 1000L) {
             refreshCurrency()
@@ -78,8 +80,16 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun connectDrive(accountName: String) = DriveBackupWorker.connect(getApplication(), accountName)
     fun backupNow() = DriveBackupWorker.backupNow(getApplication())
-    fun selectCurrency(code: String) = viewModelScope.launch { displayCurrencyMutable.value = UserPreferences.selectCurrency(getApplication(), code); BudgieWidgetReceiver.update(getApplication()) }
-    fun refreshCurrency() = viewModelScope.launch { UserPreferences.refresh(getApplication())?.let { displayCurrencyMutable.value = it; BudgieWidgetReceiver.update(getApplication()) } }
+    fun selectCurrency(code: String) = viewModelScope.launch {
+        currencyRefreshingMutable.value = true
+        try { displayCurrencyMutable.value = UserPreferences.selectCurrency(getApplication(), code); BudgieWidgetReceiver.update(getApplication()) }
+        finally { currencyRefreshingMutable.value = false }
+    }
+    fun refreshCurrency() = viewModelScope.launch {
+        currencyRefreshingMutable.value = true
+        try { UserPreferences.refresh(getApplication())?.let { displayCurrencyMutable.value = it; BudgieWidgetReceiver.update(getApplication()) } }
+        finally { currencyRefreshingMutable.value = false }
+    }
     suspend fun exportJson(): String = DataExport.json(dao)
     suspend fun exportCsv(): String = DataExport.csv(dao)
 }

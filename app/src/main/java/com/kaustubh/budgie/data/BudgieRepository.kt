@@ -56,7 +56,7 @@ class BudgieRepository(private val dao: BudgieDao) {
             savings = BudgetEngine.money(sum(TransactionKind.SAVINGS_DEPOSIT, savingsLedger) - allSavingsWithdrawals),
             income = income,
             expense = BudgetEngine.money(expenses + current.filter { it.kind == TransactionKind.SAVINGS_WITHDRAWAL }.fold(BudgetEngine.zero) { total, it -> total + it.amount }),
-            transactions = current.take(8),
+            transactions = current.take(4),
             categories = categories,
             recurringBills = bills,
             insights = insights,
