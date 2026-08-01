@@ -20,6 +20,8 @@ data class CategoryEntity(
     val dailyLimit: BigDecimal? = null,
     val weeklyLimit: BigDecimal? = null,
     val monthlyLimit: BigDecimal? = null,
+    /** Solid card color chosen for an expense category, encoded as #AARRGGBB. */
+    val colorHex: String? = null,
     val archived: Boolean = false,
 )
 

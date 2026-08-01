@@ -29,7 +29,7 @@ class DriveBackupWorker(context: Context, parameters: WorkerParameters) : Corout
         val transactions = dao.allTransactions()
         val bills = dao.allRecurringBills()
         val archive = JSONObject().put("version", 1).put("createdAt", System.currentTimeMillis())
-            .put("categories", JSONArray(categories.map { JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind.name).put("dailyLimit", it.dailyLimit?.toPlainString()).put("weeklyLimit", it.weeklyLimit?.toPlainString()).put("monthlyLimit", it.monthlyLimit?.toPlainString()) }))
+            .put("categories", JSONArray(categories.map { JSONObject().put("id", it.id).put("name", it.name).put("kind", it.kind.name).put("dailyLimit", it.dailyLimit?.toPlainString()).put("weeklyLimit", it.weeklyLimit?.toPlainString()).put("monthlyLimit", it.monthlyLimit?.toPlainString()).put("colorHex", it.colorHex) }))
             .put("transactions", JSONArray(transactions.map { JSONObject().put("id", it.id).put("kind", it.kind.name).put("amount", it.amount.toPlainString()).put("date", it.date.toString()).put("categoryId", it.categoryId).put("categoryName", it.categoryName).put("note", it.note).put("linkedTransactionId", it.linkedTransactionId).put("createdAt", it.createdAt) }))
             .put("recurringBills", JSONArray(bills.map { JSONObject().put("id", it.id).put("title", it.title).put("amount", it.amount.toPlainString()).put("recurrence", it.recurrence.name).put("dueDay", it.dueDay) }))
         val credential = GoogleAccountCredential.usingOAuth2(applicationContext, listOf(DriveScopes.DRIVE_APPDATA)).apply { selectedAccount = Account(accountName, "com.google") }
