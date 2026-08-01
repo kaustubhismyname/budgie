@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +17,9 @@ import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.Scope
 import com.google.api.services.drive.DriveScopes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,7 +28,9 @@ class MainActivity : ComponentActivity() {
             val model: BudgieViewModel = viewModel()
             val signIn = remember { GoogleSignIn.getClient(this@MainActivity, GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).requestEmail().requestScopes(Scope(DriveScopes.DRIVE_APPDATA)).build()) }
             val connectDrive = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> GoogleSignIn.getSignedInAccountFromIntent(result.data).result?.email?.let(model::connectDrive) }
-            BudgieApp(model, onConnectDrive = { connectDrive.launch(signIn.signInIntent) })
+            val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let { lifecycleScope.launch { val data = model.exportJson(); withContext(Dispatchers.IO) { contentResolver.openOutputStream(it)?.bufferedWriter()?.use { writer -> writer.write(data) } } } } }
+            val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let { lifecycleScope.launch { val data = model.exportCsv(); withContext(Dispatchers.IO) { contentResolver.openOutputStream(it)?.bufferedWriter()?.use { writer -> writer.write(data) } } } } }
+            BudgieApp(model, onConnectDrive = { connectDrive.launch(signIn.signInIntent) }, onExportJson = { exportJson.launch("budgie-backup.json") }, onExportCsv = { exportCsv.launch("budgie-transactions.csv") })
         } }
     }
 }

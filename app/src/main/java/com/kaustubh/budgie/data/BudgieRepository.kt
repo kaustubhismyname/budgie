@@ -27,7 +27,7 @@ class BudgieRepository(private val dao: BudgieDao) {
     fun snapshot(month: YearMonth): Flow<BudgetSnapshot> = combine(
         dao.monthTransactions(month.atDay(1), month.plusMonths(1).atDay(1)),
         dao.savingsTransactions(),
-        dao.categories(),
+        dao.categories(month.atDay(1)),
         dao.recurringBills(),
     ) { current, savingsLedger, categories, bills ->
         fun sum(kind: TransactionKind, source: List<TransactionEntity> = current) =
@@ -80,9 +80,40 @@ class BudgieRepository(private val dao: BudgieDao) {
         )
     }
 
+    suspend fun editTransaction(item: TransactionEntity, amount: BigDecimal, category: CategoryEntity?, note: String) {
+        val money = BudgetEngine.money(amount)
+        when (item.kind) {
+            TransactionKind.EXPENSE -> {
+                val expenseCategory = category ?: return
+                dao.deleteLinkedTransactions(item.id)
+                val previous = dao.expensesFor(expenseCategory.id)
+                    .filterNot { it.id == item.id }
+                    .map { com.kaustubh.budgie.domain.CategorySpend(it.amount, it.date) }
+                val split = BudgetEngine.splitExpense(money, BudgetEngine.availableForBalance(expenseCategory.limits(), previous, item.date))
+                dao.upsertTransaction(item.copy(amount = split.fromBalance, categoryId = expenseCategory.id, categoryName = expenseCategory.name, note = note))
+                if (split.fromSavings > BudgetEngine.zero) dao.upsertTransaction(
+                    TransactionEntity(
+                        kind = TransactionKind.SAVINGS_WITHDRAWAL,
+                        amount = split.fromSavings,
+                        date = item.date,
+                        categoryId = expenseCategory.id,
+                        categoryName = expenseCategory.name,
+                        note = "Over ${expenseCategory.name} limit${if (note.isBlank()) "" else ": $note"}",
+                        linkedTransactionId = item.id,
+                    )
+                )
+            }
+            TransactionKind.INCOME -> dao.upsertTransaction(item.copy(amount = money, categoryId = category?.id, categoryName = category?.name, note = note))
+            TransactionKind.SAVINGS_DEPOSIT -> dao.upsertTransaction(item.copy(amount = money, note = note))
+            TransactionKind.SAVINGS_WITHDRAWAL -> Unit
+        }
+    }
+
     suspend fun saveCategory(category: CategoryEntity) = dao.upsertCategory(category)
     suspend fun saveRecurringBill(bill: RecurringBillEntity) = dao.upsertRecurringBill(bill)
-    suspend fun deleteTransaction(id: String) = dao.deleteTransaction(id)
+    suspend fun deleteTransaction(id: String) {
+        if (dao.transaction(id)?.linkedTransactionId == null) dao.deleteTransaction(id)
+    }
 
     private fun isDueSoon(bill: RecurringBillEntity, today: LocalDate): Boolean = when (bill.recurrence) {
         Recurrence.MONTHLY -> bill.dueDay in today.dayOfMonth..minOf(today.lengthOfMonth(), today.dayOfMonth + 3)

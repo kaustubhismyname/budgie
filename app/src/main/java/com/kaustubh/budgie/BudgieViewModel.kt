@@ -9,6 +9,7 @@ import com.kaustubh.budgie.data.CategoryEntity
 import com.kaustubh.budgie.data.CategoryKind
 import com.kaustubh.budgie.data.RecurringBillEntity
 import com.kaustubh.budgie.data.Recurrence
+import com.kaustubh.budgie.data.TransactionEntity
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -23,6 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.kaustubh.budgie.widget.BudgieWidgetReceiver
 import com.kaustubh.budgie.backup.DriveBackupWorker
+import com.kaustubh.budgie.backup.DataExport
+import com.kaustubh.budgie.settings.DisplayCurrency
+import com.kaustubh.budgie.settings.UserPreferences
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
@@ -37,7 +41,12 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
     val history = dao.historyTransactions().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val allTransactions = dao.allTransactionsFlow().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val allCategories = dao.allCategoriesFlow().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val displayCurrencyMutable = MutableStateFlow(UserPreferences.currency(application))
+    val displayCurrency = displayCurrencyMutable.asStateFlow()
     init {
+        if (displayCurrencyMutable.value.code != "INR" && System.currentTimeMillis() - displayCurrencyMutable.value.updatedAt > 24 * 60 * 60 * 1000L) {
+            refreshCurrency()
+        }
         // Widget IPC is deliberately detached from frame-critical Compose state updates.
         viewModelScope.launch {
             repository.snapshot(YearMonth.now()).map { it.balance to it.savings }
@@ -47,15 +56,21 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun expense(amount: BigDecimal, category: CategoryEntity, note: String) = viewModelScope.launch { repository.addExpense(amount, category, note, LocalDate.now()) }
-    fun income(amount: BigDecimal, category: CategoryEntity?, note: String) = viewModelScope.launch { repository.addIncome(amount, category, note, LocalDate.now()) }
-    fun save(amount: BigDecimal, note: String) = viewModelScope.launch { repository.depositSavings(amount, note, LocalDate.now()) }
+    private fun entryDate(): LocalDate {
+        val month = selectedMonthMutable.value
+        val today = LocalDate.now()
+        return if (YearMonth.from(today) == month) today else month.atDay(minOf(today.dayOfMonth, month.lengthOfMonth()))
+    }
+    fun expense(amount: BigDecimal, category: CategoryEntity, note: String) = viewModelScope.launch { repository.addExpense(amount, category, note, entryDate()) }
+    fun income(amount: BigDecimal, category: CategoryEntity?, note: String) = viewModelScope.launch { repository.addIncome(amount, category, note, entryDate()) }
+    fun save(amount: BigDecimal, note: String) = viewModelScope.launch { repository.depositSavings(amount, note, entryDate()) }
     fun category(name: String, kind: CategoryKind, daily: BigDecimal?, weekly: BigDecimal?, monthly: BigDecimal?, colorHex: String?) = viewModelScope.launch {
-        repository.saveCategory(CategoryEntity(name = name.trim(), kind = kind, dailyLimit = daily, weeklyLimit = weekly, monthlyLimit = monthly, colorHex = colorHex))
+        repository.saveCategory(CategoryEntity(name = name.trim(), kind = kind, dailyLimit = daily, weeklyLimit = weekly, monthlyLimit = monthly, colorHex = colorHex, availableFrom = selectedMonthMutable.value.atDay(1)))
     }
     fun updateCategory(category: CategoryEntity) = viewModelScope.launch { repository.saveCategory(category.copy(name = category.name.trim())) }
     fun archiveCategory(category: CategoryEntity) = viewModelScope.launch { repository.saveCategory(category.copy(archived = true)) }
     fun deleteTransaction(id: String) = viewModelScope.launch { repository.deleteTransaction(id) }
+    fun editTransaction(item: TransactionEntity, amount: BigDecimal, category: CategoryEntity?, note: String) = viewModelScope.launch { repository.editTransaction(item, amount, category, note) }
     fun previousMonth() { selectedMonthMutable.value = selectedMonthMutable.value.minusMonths(1) }
     fun nextMonth() { selectedMonthMutable.value = selectedMonthMutable.value.plusMonths(1) }
     fun recurringBill(title: String, amount: BigDecimal, recurrence: Recurrence, dueDay: Int) = viewModelScope.launch {
@@ -63,4 +78,8 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun connectDrive(accountName: String) = DriveBackupWorker.connect(getApplication(), accountName)
     fun backupNow() = DriveBackupWorker.backupNow(getApplication())
+    fun selectCurrency(code: String) = viewModelScope.launch { displayCurrencyMutable.value = UserPreferences.selectCurrency(getApplication(), code); BudgieWidgetReceiver.update(getApplication()) }
+    fun refreshCurrency() = viewModelScope.launch { UserPreferences.refresh(getApplication())?.let { displayCurrencyMutable.value = it; BudgieWidgetReceiver.update(getApplication()) } }
+    suspend fun exportJson(): String = DataExport.json(dao)
+    suspend fun exportCsv(): String = DataExport.csv(dao)
 }

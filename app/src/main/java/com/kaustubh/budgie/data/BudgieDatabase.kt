@@ -32,9 +32,10 @@ class Converters {
 
 @Dao
 interface BudgieDao {
-    @Query("SELECT * FROM categories WHERE archived = 0 ORDER BY kind, name") fun categories(): Flow<List<CategoryEntity>>
+    @Query("SELECT * FROM categories WHERE archived = 0 AND availableFrom <= :monthStart ORDER BY kind, name") fun categories(monthStart: LocalDate): Flow<List<CategoryEntity>>
     @Query("SELECT * FROM categories ORDER BY kind, name") fun allCategoriesFlow(): Flow<List<CategoryEntity>>
     @Query("SELECT * FROM categories WHERE id = :id") suspend fun category(id: String): CategoryEntity?
+    @Query("SELECT * FROM transactions WHERE id = :id") suspend fun transaction(id: String): TransactionEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertCategory(category: CategoryEntity)
     @Query("SELECT * FROM transactions WHERE date >= :monthStart AND date < :nextMonth ORDER BY date DESC, createdAt DESC") fun monthTransactions(monthStart: LocalDate, nextMonth: LocalDate): Flow<List<TransactionEntity>>
     @Query("SELECT * FROM transactions ORDER BY date DESC, createdAt DESC LIMIT :limit") fun recentTransactions(limit: Int): Flow<List<TransactionEntity>>
@@ -47,6 +48,7 @@ interface BudgieDao {
     @Query("SELECT * FROM transactions WHERE categoryId = :categoryId AND kind = 'EXPENSE'") suspend fun expensesFor(categoryId: String): List<TransactionEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTransaction(transaction: TransactionEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTransactions(transactions: List<TransactionEntity>)
+    @Query("DELETE FROM transactions WHERE linkedTransactionId = :parentId") suspend fun deleteLinkedTransactions(parentId: String)
     @Query("DELETE FROM transactions WHERE id = :id OR linkedTransactionId = :id") suspend fun deleteTransaction(id: String)
     @Query("DELETE FROM transactions") suspend fun clearTransactions()
     @Query("DELETE FROM categories") suspend fun clearCategories()
@@ -55,7 +57,7 @@ interface BudgieDao {
     @Transaction suspend fun replaceAll(categories: List<CategoryEntity>, transactions: List<TransactionEntity>) { clearTransactions(); clearCategories(); upsertTransactions(transactions); categories.forEach { upsertCategory(it) } }
 }
 
-@Database(entities = [CategoryEntity::class, TransactionEntity::class, RecurringBillEntity::class], version = 3, exportSchema = false)
+@Database(entities = [CategoryEntity::class, TransactionEntity::class, RecurringBillEntity::class], version = 4, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class BudgieDatabase : RoomDatabase() {
     abstract fun dao(): BudgieDao
@@ -65,9 +67,15 @@ abstract class BudgieDatabase : RoomDatabase() {
                 database.execSQL("ALTER TABLE categories ADD COLUMN colorHex TEXT")
             }
         }
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                // Existing categories predate month-aware availability, so retain them in every ledger month.
+                database.execSQL("ALTER TABLE categories ADD COLUMN availableFrom TEXT NOT NULL DEFAULT '1970-01-01'")
+            }
+        }
         @Volatile private var instance: BudgieDatabase? = null
         fun get(context: Context): BudgieDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, BudgieDatabase::class.java, "budgie.db").addMigrations(MIGRATION_2_3).fallbackToDestructiveMigration().build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, BudgieDatabase::class.java, "budgie.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4).fallbackToDestructiveMigration().build().also { instance = it }
         }
     }
 }

@@ -22,6 +22,8 @@ data class CategoryEntity(
     val monthlyLimit: BigDecimal? = null,
     /** Solid card color chosen for an expense category, encoded as #AARRGGBB. */
     val colorHex: String? = null,
+    /** First budget month in which this reusable category is available. */
+    val availableFrom: LocalDate = LocalDate.now().withDayOfMonth(1),
     val archived: Boolean = false,
 )
 
