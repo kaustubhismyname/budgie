@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">Budgie</string>
     <string name="widget_name">Budgie balance</string>
+    <string name="widget_balance_placeholder">Balance —</string>
+    <string name="widget_savings_placeholder">Savings —</string>
 </resources>

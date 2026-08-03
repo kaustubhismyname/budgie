@@ -1,5 +1,5 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp" android:background="#FF006C4C">
-    <TextView android:id="@+id/widget_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Budgie" android:textColor="#FFFFFFFF" android:textStyle="bold" android:textSize="14sp" />
-    <TextView android:id="@+id/widget_balance" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Balance —" android:textColor="#FFFFFFFF" android:textSize="20sp" />
-    <TextView android:id="@+id/widget_savings" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Savings —" android:textColor="#FFD7FFE5" android:textSize="14sp" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp" android:background="#FF006C4C" tools:ignore="Overdraw">
+    <TextView android:id="@+id/widget_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/app_name" android:textColor="#FFFFFFFF" android:textStyle="bold" android:textSize="14sp" />
+    <TextView android:id="@+id/widget_balance" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_balance_placeholder" android:textColor="#FFFFFFFF" android:textSize="20sp" />
+    <TextView android:id="@+id/widget_savings" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_savings_placeholder" android:textColor="#FFD7FFE5" android:textSize="14sp" />
 </LinearLayout>

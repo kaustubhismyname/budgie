@@ -9,10 +9,10 @@ import java.time.LocalDate
 import java.util.UUID
 
 enum class CategoryKind { EXPENSE, INCOME }
-enum class TransactionKind { EXPENSE, INCOME, SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL }
+enum class TransactionKind { EXPENSE, INCOME, SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL, MONTH_END_ROLLOVER }
 enum class Recurrence { MONTHLY }
 
-@Entity(tableName = "categories", indices = [Index(value = ["kind", "name"], unique = true)])
+@Entity(tableName = "categories")
 data class CategoryEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -25,6 +25,35 @@ data class CategoryEntity(
     /** First budget month in which this reusable category is available. */
     val availableFrom: LocalDate = LocalDate.now().withDayOfMonth(1),
     val archived: Boolean = false,
+)
+
+@Entity(
+    tableName = "category_versions",
+    primaryKeys = ["categoryId", "effectiveFrom"],
+    indices = [Index("categoryId")],
+)
+data class CategoryVersionEntity(
+    val categoryId: String,
+    val effectiveFrom: LocalDate,
+    val name: String,
+    val kind: CategoryKind,
+    val dailyLimit: BigDecimal? = null,
+    val weeklyLimit: BigDecimal? = null,
+    val monthlyLimit: BigDecimal? = null,
+    val colorHex: String? = null,
+    val archived: Boolean = false,
+)
+
+fun CategoryEntity.version(effectiveFrom: LocalDate = availableFrom) = CategoryVersionEntity(
+    categoryId = id,
+    effectiveFrom = effectiveFrom,
+    name = name,
+    kind = kind,
+    dailyLimit = dailyLimit,
+    weeklyLimit = weeklyLimit,
+    monthlyLimit = monthlyLimit,
+    colorHex = colorHex,
+    archived = archived,
 )
 
 @Entity(tableName = "transactions", indices = [Index("date"), Index("categoryId")])
@@ -54,4 +83,29 @@ data class RecurringBillEntity(
     /** Day of month for a recurring monthly bill. */
     val dueDay: Int,
     val active: Boolean = true,
+)
+
+fun updatedRecurringBill(
+    original: RecurringBillEntity?,
+    title: String,
+    amount: BigDecimal,
+    dueDay: Int,
+    category: CategoryEntity,
+): RecurringBillEntity {
+    require(category.kind == CategoryKind.EXPENSE) { "Recurring bills require a spending category" }
+    return (original ?: RecurringBillEntity(title = title, amount = amount, dueDay = dueDay)).copy(
+        title = title.trim(),
+        amount = amount,
+        dueDay = dueDay,
+        categoryId = category.id,
+        categoryName = category.name,
+        active = true,
+    )
+}
+
+data class LedgerDatabaseSnapshot(
+    val categories: List<CategoryEntity>,
+    val categoryVersions: List<CategoryVersionEntity>,
+    val transactions: List<TransactionEntity>,
+    val recurringBills: List<RecurringBillEntity>,
 )

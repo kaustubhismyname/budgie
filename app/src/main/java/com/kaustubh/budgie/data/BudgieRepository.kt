@@ -1,10 +1,12 @@
 package com.kaustubh.budgie.data
 
+import androidx.room.withTransaction
 import com.kaustubh.budgie.domain.BudgetEngine
+import com.kaustubh.budgie.domain.ExpenseInput
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.Dispatchers
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
@@ -23,21 +25,27 @@ data class BudgetSnapshot(
 enum class InsightTone { POSITIVE, WARNING, DANGER, INFO }
 data class BudgetInsight(val title: String, val message: String, val tone: InsightTone)
 
-class BudgieRepository(private val dao: BudgieDao) {
+class BudgieRepository(private val database: BudgieDatabase) {
+    private val dao = database.dao()
+
     fun snapshot(month: YearMonth): Flow<BudgetSnapshot> = combine(
         dao.monthTransactions(month.atDay(1), month.plusMonths(1).atDay(1)),
-        dao.savingsTransactions(),
         dao.categories(month.atDay(1)),
         dao.recurringBills(),
-    ) { current, savingsLedger, categories, bills ->
-        fun sum(kind: TransactionKind, source: List<TransactionEntity> = current) =
-            source.filter { it.kind == kind }.fold(BudgetEngine.zero) { total, item -> total + item.amount }
-        val income = sum(TransactionKind.INCOME, current)
-        val expenses = sum(TransactionKind.EXPENSE, current)
-        val deposits = sum(TransactionKind.SAVINGS_DEPOSIT, current)
-        val allSavingsWithdrawals = sum(TransactionKind.SAVINGS_WITHDRAWAL, savingsLedger)
-        val monthSavingsWithdrawals = sum(TransactionKind.SAVINGS_WITHDRAWAL, current)
-        val categorySpend = current.filter { it.kind == TransactionKind.EXPENSE || it.kind == TransactionKind.SAVINGS_WITHDRAWAL }.groupBy { it.categoryId }.mapValues { (_, items) -> items.fold(BudgetEngine.zero) { total, item -> total + item.amount } }
+    ) { current, categories, bills ->
+        fun sum(kind: TransactionKind) = current.filter { it.kind == kind }
+            .fold(BudgetEngine.zero) { total, item -> total + item.amount }
+        val income = sum(TransactionKind.INCOME)
+        val expenses = sum(TransactionKind.EXPENSE)
+        val manualDeposits = sum(TransactionKind.SAVINGS_DEPOSIT)
+        val rollover = sum(TransactionKind.MONTH_END_ROLLOVER)
+        val withdrawals = sum(TransactionKind.SAVINGS_WITHDRAWAL)
+        val categorySpend = current
+            .filter { it.kind == TransactionKind.EXPENSE || it.kind == TransactionKind.SAVINGS_WITHDRAWAL }
+            .groupBy { it.categoryId }
+            .mapValues { (_, items) -> items.fold(BudgetEngine.zero) { total, item -> total + item.amount } }
+        val referenceDate = if (month == YearMonth.now()) LocalDate.now()
+            else month.atDay(minOf(LocalDate.now().dayOfMonth, month.lengthOfMonth()))
         val insights = buildList {
             categories.filter { it.kind == CategoryKind.EXPENSE && it.monthlyLimit != null }.forEach { category ->
                 val spent = categorySpend[category.id] ?: BudgetEngine.zero
@@ -47,15 +55,20 @@ class BudgieRepository(private val dao: BudgieDao) {
                     spent >= limit * BigDecimal("0.80") -> add(BudgetInsight("${category.name} is nearly full", "You've used over 80% of its monthly budget.", InsightTone.WARNING))
                 }
             }
-            if (monthSavingsWithdrawals > BudgetEngine.zero) add(BudgetInsight("Savings is funding expenses", "${monthSavingsWithdrawals.toPlainString()} has been drawn from savings for over-limit spending.", InsightTone.DANGER))
-            if (income > BudgetEngine.zero && deposits > BudgetEngine.zero) add(BudgetInsight("Saving this month", "You've set aside ${(deposits.divide(income, 2, java.math.RoundingMode.HALF_UP) * BigDecimal(100)).toPlainString()}% of your income.", InsightTone.POSITIVE))
-            bills.filter { isDueSoon(it, LocalDate.now()) }.forEach { add(BudgetInsight("Upcoming: ${it.title}", "${it.amount.toPlainString()} is due soon.", InsightTone.INFO)) }
+            if (withdrawals > BudgetEngine.zero) add(BudgetInsight("Savings is funding expenses", "${withdrawals.toPlainString()} has been drawn from this month's savings for over-limit spending.", InsightTone.DANGER))
+            if (income > BudgetEngine.zero && manualDeposits + rollover > BudgetEngine.zero) {
+                val saved = manualDeposits + rollover
+                add(BudgetInsight("Saving this month", "You've set aside ${(saved.divide(income, 2, java.math.RoundingMode.HALF_UP) * BigDecimal(100)).toPlainString()}% of this month's income.", InsightTone.POSITIVE))
+            }
+            bills.filter { isDueSoon(it, referenceDate) }.forEach {
+                add(BudgetInsight("Upcoming: ${it.title}", "${it.amount.toPlainString()} is due soon.", InsightTone.INFO))
+            }
         }
         BudgetSnapshot(
-            balance = BudgetEngine.money(income - expenses - deposits),
-            savings = BudgetEngine.money(sum(TransactionKind.SAVINGS_DEPOSIT, savingsLedger) - allSavingsWithdrawals),
-            income = income,
-            expense = BudgetEngine.money(expenses + current.filter { it.kind == TransactionKind.SAVINGS_WITHDRAWAL }.fold(BudgetEngine.zero) { total, it -> total + it.amount }),
+            balance = BudgetEngine.money(income - expenses - manualDeposits - rollover),
+            savings = BudgetEngine.monthSavings(manualDeposits, rollover, withdrawals),
+            income = BudgetEngine.money(income),
+            expense = BudgetEngine.money(expenses + withdrawals),
             transactions = current.take(4),
             categories = categories,
             recurringBills = bills,
@@ -63,59 +76,189 @@ class BudgieRepository(private val dao: BudgieDao) {
         )
     }.flowOn(Dispatchers.Default)
 
-    suspend fun addIncome(amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate) =
-        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.INCOME, amount = BudgetEngine.money(amount), date = date, categoryId = category?.id, categoryName = category?.name, note = note))
-
-    suspend fun depositSavings(amount: BigDecimal, note: String, date: LocalDate) =
-        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.SAVINGS_DEPOSIT, amount = BudgetEngine.money(amount), date = date, note = note))
-
-    suspend fun addExpense(amount: BigDecimal, category: CategoryEntity, note: String, date: LocalDate) {
-        val old = dao.expensesFor(category.id).map { com.kaustubh.budgie.domain.CategorySpend(it.amount, it.date) }
-        val split = BudgetEngine.splitExpense(BudgetEngine.money(amount), BudgetEngine.availableForBalance(category.limits(), old, date))
-        val expense = TransactionEntity(kind = TransactionKind.EXPENSE, amount = split.fromBalance, date = date, categoryId = category.id, categoryName = category.name, note = note)
-        dao.upsertTransaction(expense)
-        if (split.fromSavings > BudgetEngine.zero) dao.upsertTransaction(
-            TransactionEntity(kind = TransactionKind.SAVINGS_WITHDRAWAL, amount = split.fromSavings, date = date, categoryId = category.id, categoryName = category.name,
-                note = "Over ${category.name} limit${if (note.isBlank()) "" else ": $note"}", linkedTransactionId = expense.id)
-        )
+    suspend fun addIncome(amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate) = database.withTransaction {
+        val effective = category?.let { dao.categoryAt(it.id, YearMonth.from(date).atDay(1)) }
+        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.INCOME, amount = BudgetEngine.money(amount), date = date, categoryId = effective?.id, categoryName = effective?.name, note = note))
+        rebuildMonthClose(YearMonth.from(date), LocalDate.now())
     }
 
-    suspend fun editTransaction(item: TransactionEntity, amount: BigDecimal, category: CategoryEntity?, note: String) {
+    suspend fun depositSavings(amount: BigDecimal, note: String, date: LocalDate) = database.withTransaction {
+        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.SAVINGS_DEPOSIT, amount = BudgetEngine.money(amount), date = date, note = note))
+        rebuildMonthClose(YearMonth.from(date), LocalDate.now())
+    }
+
+    suspend fun addExpense(amount: BigDecimal, category: CategoryEntity, note: String, date: LocalDate) = database.withTransaction {
+        val month = YearMonth.from(date)
+        val effective = requireNotNull(dao.categoryAt(category.id, month.atDay(1))) { "Category is not available for this month" }
+        require(effective.kind == CategoryKind.EXPENSE) { "Expense category required" }
+        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.EXPENSE, amount = BudgetEngine.money(amount), date = date, categoryId = effective.id, categoryName = effective.name, note = note))
+        rebuildCategoryMonth(effective.id, month)
+        rebuildMonthClose(month, LocalDate.now())
+    }
+
+    suspend fun editTransaction(item: TransactionEntity, amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate = item.date) = database.withTransaction {
+        val current = dao.transaction(item.id) ?: return@withTransaction
+        if (current.linkedTransactionId != null || current.kind == TransactionKind.SAVINGS_WITHDRAWAL || current.kind == TransactionKind.MONTH_END_ROLLOVER) return@withTransaction
         val money = BudgetEngine.money(amount)
-        when (item.kind) {
+        val oldMonth = YearMonth.from(current.date)
+        val newMonth = YearMonth.from(date)
+        when (current.kind) {
             TransactionKind.EXPENSE -> {
-                val expenseCategory = category ?: return
-                dao.deleteLinkedTransactions(item.id)
-                val previous = dao.expensesFor(expenseCategory.id)
-                    .filterNot { it.id == item.id }
-                    .map { com.kaustubh.budgie.domain.CategorySpend(it.amount, it.date) }
-                val split = BudgetEngine.splitExpense(money, BudgetEngine.availableForBalance(expenseCategory.limits(), previous, item.date))
-                dao.upsertTransaction(item.copy(amount = split.fromBalance, categoryId = expenseCategory.id, categoryName = expenseCategory.name, note = note))
-                if (split.fromSavings > BudgetEngine.zero) dao.upsertTransaction(
-                    TransactionEntity(
-                        kind = TransactionKind.SAVINGS_WITHDRAWAL,
-                        amount = split.fromSavings,
-                        date = item.date,
-                        categoryId = expenseCategory.id,
-                        categoryName = expenseCategory.name,
-                        note = "Over ${expenseCategory.name} limit${if (note.isBlank()) "" else ": $note"}",
-                        linkedTransactionId = item.id,
-                    )
-                )
+                val effective = requireNotNull(category?.let { dao.categoryAt(it.id, newMonth.atDay(1)) }) { "Expense category required" }
+                require(effective.kind == CategoryKind.EXPENSE) { "Expense category required" }
+                val oldCategoryId = current.categoryId
+                dao.deleteLinkedTransactions(current.id)
+                dao.upsertTransaction(current.copy(amount = money, date = date, categoryId = effective.id, categoryName = effective.name, note = note))
+                if (oldCategoryId != null && (oldCategoryId != effective.id || oldMonth != newMonth)) rebuildCategoryMonth(oldCategoryId, oldMonth)
+                rebuildCategoryMonth(effective.id, newMonth)
             }
-            TransactionKind.INCOME -> dao.upsertTransaction(item.copy(amount = money, categoryId = category?.id, categoryName = category?.name, note = note))
-            TransactionKind.SAVINGS_DEPOSIT -> dao.upsertTransaction(item.copy(amount = money, note = note))
-            TransactionKind.SAVINGS_WITHDRAWAL -> Unit
+            TransactionKind.INCOME -> {
+                val effective = category?.let { dao.categoryAt(it.id, newMonth.atDay(1)) }
+                require(effective == null || effective.kind == CategoryKind.INCOME) { "Income category required" }
+                dao.upsertTransaction(current.copy(amount = money, date = date, categoryId = effective?.id, categoryName = effective?.name, note = note))
+            }
+            TransactionKind.SAVINGS_DEPOSIT -> dao.upsertTransaction(current.copy(amount = money, date = date, note = note))
+            TransactionKind.SAVINGS_WITHDRAWAL, TransactionKind.MONTH_END_ROLLOVER -> Unit
+        }
+        rebuildMonthClose(oldMonth, LocalDate.now())
+        if (newMonth != oldMonth) rebuildMonthClose(newMonth, LocalDate.now())
+    }
+
+    suspend fun saveCategory(category: CategoryEntity, effectiveFrom: LocalDate = category.availableFrom) = database.withTransaction {
+        val monthStart = YearMonth.from(effectiveFrom).atDay(1)
+        val normalizedName = category.name.trim()
+        require(normalizedName.isNotBlank()) { "Category name is required" }
+        val existing = dao.category(category.id)
+        val immutableKind = existing?.kind ?: category.kind
+        require(existing == null || category.kind == immutableKind) { "Category type cannot be changed after creation" }
+        require(existing == null || monthStart >= existing.availableFrom) { "Category cannot be changed before it was created" }
+        if (!category.archived) require(!hasOverlappingCategoryName(category.id, immutableKind, normalizedName, monthStart)) {
+            "A category with this name already exists in an affected month"
+        }
+        if (existing == null) dao.insertCategory(category.copy(name = normalizedName, kind = immutableKind, availableFrom = monthStart))
+        dao.upsertCategoryVersion(category.copy(name = normalizedName, kind = immutableKind).version(monthStart))
+
+        dao.transactionMonths().mapNotNull(::parseMonth).filter { !it.atDay(1).isBefore(monthStart) }.forEach { month ->
+            if (dao.expensesForMonth(category.id, month.atDay(1), month.plusMonths(1).atDay(1)).isNotEmpty()) {
+                rebuildCategoryMonth(category.id, month)
+                rebuildMonthClose(month, LocalDate.now())
+            }
         }
     }
 
-    suspend fun saveCategory(category: CategoryEntity) = dao.upsertCategory(category)
+    suspend fun archiveCategory(category: CategoryEntity, effectiveFrom: LocalDate) =
+        saveCategory(category.copy(archived = true), effectiveFrom)
+
     suspend fun saveRecurringBill(bill: RecurringBillEntity) = dao.upsertRecurringBill(bill)
-    suspend fun deleteTransaction(id: String) {
-        if (dao.transaction(id)?.linkedTransactionId == null) dao.deleteTransaction(id)
+
+    suspend fun recordRecurringBill(bill: RecurringBillEntity, month: YearMonth) = database.withTransaction {
+        val categoryId = requireNotNull(bill.categoryId) { "Choose a spending category for this bill first" }
+        val category = requireNotNull(dao.categoryAt(categoryId, month.atDay(1))) { "The bill category is not available this month" }
+        require(category.kind == CategoryKind.EXPENSE) { "Recurring bills require a spending category" }
+        val transactionId = "recurring-${bill.id}-$month"
+        require(dao.transaction(transactionId) == null) { "This bill is already logged for ${month.month.name.lowercase()}" }
+        val date = month.atDay(minOf(bill.dueDay, month.lengthOfMonth()))
+        dao.upsertTransaction(TransactionEntity(id = transactionId, kind = TransactionKind.EXPENSE, amount = BudgetEngine.money(bill.amount), date = date, categoryId = category.id, categoryName = category.name, note = "Recurring bill · ${bill.title}"))
+        rebuildCategoryMonth(category.id, month)
+        rebuildMonthClose(month, LocalDate.now())
     }
 
-    private fun isDueSoon(bill: RecurringBillEntity, today: LocalDate): Boolean = when (bill.recurrence) {
-        Recurrence.MONTHLY -> bill.dueDay in today.dayOfMonth..minOf(today.lengthOfMonth(), today.dayOfMonth + 3)
+    suspend fun deleteTransaction(id: String) = database.withTransaction {
+        val current = dao.transaction(id) ?: return@withTransaction
+        if (current.linkedTransactionId != null || current.kind == TransactionKind.SAVINGS_WITHDRAWAL || current.kind == TransactionKind.MONTH_END_ROLLOVER) return@withTransaction
+        val month = YearMonth.from(current.date)
+        dao.deleteTransaction(current.id)
+        if (current.kind == TransactionKind.EXPENSE && current.categoryId != null) rebuildCategoryMonth(current.categoryId, month)
+        rebuildMonthClose(month, LocalDate.now())
+    }
+
+    suspend fun closeCompletedMonths(today: LocalDate = LocalDate.now()) = database.withTransaction {
+        dao.transactionMonths().mapNotNull(::parseMonth).filter { it < YearMonth.from(today) }.forEach { month ->
+            rebuildMonthClose(month, today)
+        }
+    }
+
+    private suspend fun rebuildCategoryMonth(categoryId: String, month: YearMonth) {
+        val start = month.atDay(1)
+        val next = month.plusMonths(1).atDay(1)
+        val category = dao.categoryAt(categoryId, start) ?: return
+        val parents = dao.expensesForMonth(categoryId, start, next)
+        val childByParent = dao.withdrawalsForMonth(categoryId, start, next).mapNotNull { child ->
+            child.linkedTransactionId?.let { it to child }
+        }.toMap()
+        val inputs = parents.map { parent ->
+            ExpenseInput(parent.id, BudgetEngine.money(parent.amount + (childByParent[parent.id]?.amount ?: BudgetEngine.zero)), parent.date, parent.createdAt)
+        }
+        val allocations = BudgetEngine.allocateExpenses(category.limits(), inputs).associateBy { it.id }
+        dao.deleteWithdrawalsForMonth(categoryId, start, next)
+        parents.forEach { parent ->
+            val allocation = allocations.getValue(parent.id)
+            dao.upsertTransaction(parent.copy(amount = allocation.fromBalance, categoryName = category.name))
+            if (allocation.fromSavings > BudgetEngine.zero) {
+                dao.upsertTransaction(
+                    TransactionEntity(
+                        id = "over-limit-${parent.id}",
+                        kind = TransactionKind.SAVINGS_WITHDRAWAL,
+                        amount = allocation.fromSavings,
+                        date = parent.date,
+                        categoryId = categoryId,
+                        categoryName = category.name,
+                        note = "Over ${category.name} limit${if (parent.note.isBlank()) "" else ": ${parent.note}"}",
+                        linkedTransactionId = parent.id,
+                        createdAt = parent.createdAt + 1,
+                    ),
+                )
+            }
+        }
+    }
+
+    private suspend fun rebuildMonthClose(month: YearMonth, today: LocalDate) {
+        val start = month.atDay(1)
+        val next = month.plusMonths(1).atDay(1)
+        dao.deleteRolloverForMonth(start, next)
+        if (month >= YearMonth.from(today)) return
+        val transactions = dao.monthTransactionsList(start, next)
+        fun sum(kind: TransactionKind) = transactions.filter { it.kind == kind }
+            .fold(BudgetEngine.zero) { total, item -> total + item.amount }
+        val rollover = BudgetEngine.calculateRollover(
+            income = sum(TransactionKind.INCOME),
+            balanceFundedExpenses = sum(TransactionKind.EXPENSE),
+            manualSavingsDeposits = sum(TransactionKind.SAVINGS_DEPOSIT),
+        )
+        if (rollover > BudgetEngine.zero) {
+            dao.upsertTransaction(
+                TransactionEntity(
+                    id = "month-close-$month",
+                    kind = TransactionKind.MONTH_END_ROLLOVER,
+                    amount = rollover,
+                    date = month.atEndOfMonth(),
+                    note = "Unused balance moved to savings",
+                    createdAt = month.atEndOfMonth().toEpochDay() * 86_400_000L + 86_399_999L,
+                ),
+            )
+        }
+    }
+
+    private fun parseMonth(value: String): YearMonth? = runCatching { YearMonth.parse(value) }.getOrNull()
+
+    private suspend fun hasOverlappingCategoryName(categoryId: String, kind: CategoryKind, name: String, start: LocalDate): Boolean {
+        val versions = dao.allCategoryVersions().groupBy { it.categoryId }
+        val ownEnd = versions[categoryId].orEmpty().asSequence().map { it.effectiveFrom }.filter { it > start }.minOrNull() ?: LocalDate.MAX
+        val categories = dao.allCategories().associateBy { it.id }
+        return versions.asSequence().filter { (otherId, _) -> otherId != categoryId }.any { (otherId, otherVersions) ->
+            val availableFrom = categories[otherId]?.availableFrom ?: LocalDate.MIN
+            val ordered = otherVersions.sortedBy { it.effectiveFrom }
+            ordered.indices.any { index ->
+                val version = ordered[index]
+                val intervalStart = maxOf(availableFrom, version.effectiveFrom)
+                val intervalEnd = ordered.getOrNull(index + 1)?.effectiveFrom ?: LocalDate.MAX
+                !version.archived && version.kind == kind && version.name.equals(name, ignoreCase = true) && intervalStart < ownEnd && start < intervalEnd
+            }
+        }
+    }
+
+    private fun isDueSoon(bill: RecurringBillEntity, today: LocalDate): Boolean {
+        val effectiveDueDay = minOf(bill.dueDay, today.lengthOfMonth())
+        return effectiveDueDay in today.dayOfMonth..minOf(today.lengthOfMonth(), today.dayOfMonth + 3)
     }
 }

@@ -3,6 +3,7 @@ package com.kaustubh.budgie.settings
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.kaustubh.budgie.backup.readLimited
 import org.json.JSONObject
 import java.math.BigDecimal
 import java.net.HttpURLConnection
@@ -39,8 +40,9 @@ object UserPreferences {
             connection.setRequestProperty("Accept", "application/json")
             try {
                 check(connection.responseCode in 200..299)
-                val response = connection.inputStream.bufferedReader().use { it.readText() }
-                val rate = JSONObject(response).get("rate").toString().toBigDecimal()
+                val response = connection.inputStream.use { it.readLimited(64 * 1024).toString(Charsets.UTF_8) }
+                val rate = validatedRate(JSONObject(response).get("rate").toString())
+                    ?: error("The exchange-rate service returned an invalid rate")
                 val now = System.currentTimeMillis()
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putString(CURRENCY, code)
@@ -55,5 +57,13 @@ object UserPreferences {
     }
 
     private fun cachedRate(prefs: android.content.SharedPreferences, code: String): BigDecimal =
-        if (code == "INR") BigDecimal.ONE else prefs.getString("rate_$code", null)?.toBigDecimalOrNull() ?: seedRates[code]?.toBigDecimal() ?: BigDecimal.ONE
+        if (code == "INR") BigDecimal.ONE else validatedRate(prefs.getString("rate_$code", null)) ?: validatedRate(seedRates[code]) ?: BigDecimal.ONE
+
+    fun validatedRate(raw: String?): BigDecimal? = raw?.toBigDecimalOrNull()
+        ?.takeIf {
+            it > BigDecimal.ZERO &&
+                it <= BigDecimal("1000000") &&
+                it.scale() in 0..12 &&
+                it.precision() <= 16
+        }
 }

@@ -5,3 +5,8 @@ build/
 .idea/
 local.properties
 *.iml
+keystore.properties
+*.jks
+*.keystore
+*.password
+Budgie-*.apk
