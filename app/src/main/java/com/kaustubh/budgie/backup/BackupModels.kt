@@ -42,7 +42,7 @@ data class BackupStatusPresentation(
 )
 
 internal fun backupStatusPresentation(status: BackupStatus): BackupStatusPresentation {
-    if (!status.configured) return BackupStatusPresentation("Connect Google Drive to start backups", false, false)
+    if (!status.configured) return BackupStatusPresentation("Choose a backup folder to start", false, false)
     val message = when (status.phase) {
         BackupPhase.IDLE -> "Ready to back up"
         BackupPhase.QUEUED -> "Backup queued — waiting for network"
