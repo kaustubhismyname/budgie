@@ -3,6 +3,11 @@ package com.kaustubh.budgie.backup
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kaustubh.budgie.data.BudgieDatabase
+import com.kaustubh.budgie.data.TransactionEntity
+import com.kaustubh.budgie.data.TransactionKind
+import java.math.BigDecimal
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +20,16 @@ class DocumentTreeBackupDisconnectTest {
     @Test
     fun stopClearsDestinationStatusAndPreservesFrequency() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = BudgieDatabase.get(context)
+        val sentinel = TransactionEntity(
+            id = "backup-stop-ledger-sentinel",
+            kind = TransactionKind.SAVINGS_DEPOSIT,
+            amount = BigDecimal("1.00"),
+            date = LocalDate.of(2026, 8, 3),
+            note = "Must survive stopping backups",
+            createdAt = 1L,
+        )
+        database.dao().upsertTransaction(sentinel)
         val preferences = context.getSharedPreferences("drive_backup", Context.MODE_PRIVATE)
         preferences.edit()
             .putString("storage_model", "document_tree_v1")
@@ -39,5 +54,7 @@ class DocumentTreeBackupDisconnectTest {
         assertEquals(0L, preferences.getLong("updated_at", 0L))
         assertEquals(BackupFrequency.WEEKLY.name, preferences.getString("frequency", null))
         assertFalse(preferences.contains("account"))
+        assertEquals(sentinel, database.dao().transaction(sentinel.id))
+        database.dao().deleteTransactionById(sentinel.id)
     }
 }
