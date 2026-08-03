@@ -10,12 +10,9 @@ enum class BackupFrequency(val label: String, val hours: Long) {
     MONTHLY("Every 30 days", 24 * 30),
 }
 
-enum class BackupPhase { IDLE, QUEUED, UPLOADING, WRITING, VERIFYING, SUCCEEDED, FAILED }
+enum class BackupPhase { IDLE, QUEUED, WRITING, VERIFYING, SUCCEEDED, FAILED }
 
 data class BackupStatus(
-    // account is retained only while the legacy worker is being replaced. Folder-backed work
-    // always uses folderUri as its destination identity.
-    val account: String? = null,
     val folderUri: String? = null,
     val folderName: String? = null,
     val lastSuccess: Long = 0L,
@@ -27,12 +24,11 @@ data class BackupStatus(
     val configured: Boolean get() = destinationIdentity != null
     val busy: Boolean get() = phase in setOf(
         BackupPhase.QUEUED,
-        BackupPhase.UPLOADING,
         BackupPhase.WRITING,
         BackupPhase.VERIFYING,
     )
     val running: Boolean get() = busy
-    internal val destinationIdentity: String? get() = folderUri ?: account
+    internal val destinationIdentity: String? get() = folderUri
 }
 
 data class BackupStatusPresentation(
@@ -46,7 +42,6 @@ internal fun backupStatusPresentation(status: BackupStatus): BackupStatusPresent
     val message = when (status.phase) {
         BackupPhase.IDLE -> "Ready to back up"
         BackupPhase.QUEUED -> "Backup queued — waiting for network"
-        BackupPhase.UPLOADING -> "Uploading backup to Google Drive"
         BackupPhase.WRITING -> "Writing backup"
         BackupPhase.VERIFYING -> "Verifying backup"
         BackupPhase.SUCCEEDED -> "Backup completed successfully"

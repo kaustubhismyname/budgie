@@ -1,5 +1,4 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,24 +13,55 @@ android {
         applicationId = "com.kaustubh.budgie"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.3.0"
+        versionCode = 19
+        versionName = "1.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
+    sourceSets["androidTest"].assets.srcDir("$projectDir/schemas")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging { resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/INDEX.LIST", "/META-INF/DEPENDENCIES", "/META-INF/LICENSE*", "/META-INF/NOTICE*") }
+    val releaseKeyFile = providers.gradleProperty("budgieReleaseKeyFile").map(rootProject::file).getOrElse(rootProject.file("budgie-release.jks"))
+    val releasePasswordFile = providers.gradleProperty("budgieReleasePasswordFile").map(rootProject::file).getOrElse(rootProject.file("budgie-release.password"))
+    if (releaseKeyFile.exists() && releasePasswordFile.exists()) {
+        val releasePassword = releasePasswordFile.readText().trim()
+        signingConfigs.create("release") {
+            storeFile = releaseKeyFile
+            storePassword = releasePassword
+            keyAlias = "budgie"
+            keyPassword = releasePassword
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    lint { checkReleaseBuilds = true; abortOnError = true }
+
+    val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+        doLast {
+            if (!releaseKeyFile.exists() || !releasePasswordFile.exists()) {
+                throw GradleException("Release signing files are missing. Restore budgie-release.jks and budgie-release.password before building a release.")
+            }
+        }
+    }
+    tasks.configureEach {
+        val packagesRelease = name.contains("release", ignoreCase = true) &&
+            (name.startsWith("package", ignoreCase = true) || name.startsWith("bundle", ignoreCase = true) || name == "assembleRelease")
+        if (packagesRelease) dependsOn(verifyReleaseSigning)
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.incremental", "true")
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
@@ -58,10 +88,12 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
-    implementation("com.google.android.gms:play-services-auth:21.3.0")
-    implementation("com.google.api-client:google-api-client-android:2.7.2")
-    implementation("com.google.http-client:google-http-client-android:1.45.0")
-    implementation("com.google.apis:google-api-services-drive:v3-rev20240628-2.0.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlin:kotlin-test:2.1.0")
+    testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:core-ktx:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    androidTestImplementation("androidx.room:room-testing:2.6.1")
 }

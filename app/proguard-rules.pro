@@ -1,3 +1,1 @@
-# Optional desktop-only Apache HTTP authentication integrations pulled by the Drive client.
--dontwarn javax.naming.**
--dontwarn org.ietf.jgss.**
+# Budgie currently needs no app-specific R8 exceptions.

@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class DriveBackupStatusTest {
+class BackupStatusTest {
     private val queued = BackupStatus(
         folderUri = "content://folder/new",
         folderName = "Budgie",
