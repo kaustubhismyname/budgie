@@ -33,17 +33,16 @@ class MainActivity : ComponentActivity() {
                 if (result.resultCode != RESULT_OK || uri == null) {
                     model.reportOperationFailure("Backup folder selection cancelled")
                 } else {
-                    val permissionFlags = resultIntent.flags and (
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    )
+                    val readWriteFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                     runCatching {
-                        check(permissionFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0) {
+                        check(resultIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0) {
                             "The selected provider did not grant read access"
                         }
-                        check(permissionFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0) {
+                        check(resultIntent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0) {
                             "The selected provider did not grant write access"
                         }
-                        contentResolver.takePersistableUriPermission(uri, permissionFlags)
+                        contentResolver.takePersistableUriPermission(uri, readWriteFlags)
                         queryFolderName(contentResolver, uri)
                     }.onSuccess { folderName ->
                         model.configureBackupFolder(uri, folderName)
