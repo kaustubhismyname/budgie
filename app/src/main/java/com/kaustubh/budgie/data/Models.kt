@@ -5,12 +5,27 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.kaustubh.budgie.domain.Limits
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.util.UUID
 
 enum class CategoryKind { EXPENSE, INCOME }
 enum class TransactionKind { EXPENSE, INCOME, SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL, MONTH_END_ROLLOVER }
 enum class Recurrence { MONTHLY }
+
+/** Exact allocation of a transaction between the two spendable money sources. */
+data class SourceAllocation(
+    val cash: BigDecimal,
+    val bank: BigDecimal,
+) {
+    val total: BigDecimal get() = cash.add(bank).setScale(2, RoundingMode.HALF_UP)
+    val isCashOnly: Boolean get() = cash > BigDecimal.ZERO && bank == BigDecimal.ZERO
+    val isBankOnly: Boolean get() = bank > BigDecimal.ZERO && cash == BigDecimal.ZERO
+
+    companion object {
+        val zero = SourceAllocation(BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2))
+    }
+}
 
 @Entity(tableName = "categories")
 data class CategoryEntity(

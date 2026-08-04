@@ -1,9 +1,11 @@
 package com.kaustubh.budgie.domain
 
+import com.kaustubh.budgie.data.SourceAllocation
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.math.BigDecimal
 import java.time.LocalDate
+import kotlin.test.assertFailsWith
 
 class LedgerEngineTest {
     @Test
@@ -86,5 +88,29 @@ class LedgerEngineTest {
                 manualSavingsDeposits = money("0"),
             ),
         )
+    }
+
+    @Test
+    fun proportionalAllocation_preservesTotalAndSourceRatio() {
+        val full = SourceAllocation(money("100"), money("50"))
+
+        assertEquals(
+            SourceAllocation(money("66.67"), money("33.33")),
+            BudgetEngine.proportionalAllocation(full, money("100")),
+        )
+        assertEquals(
+            SourceAllocation(money("33.33"), money("16.67")),
+            BudgetEngine.proportionalAllocation(full, money("50")),
+        )
+    }
+
+    @Test
+    fun allocationRejectsNegativeOrMismatchedAmounts() {
+        assertFailsWith<IllegalArgumentException> {
+            BudgetEngine.validateAllocation(money("10"), SourceAllocation(money("6"), money("3")))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            BudgetEngine.validateAllocation(money("10"), SourceAllocation(money("-1"), money("11")))
+        }
     }
 }

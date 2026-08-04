@@ -1,5 +1,6 @@
 package com.kaustubh.budgie.domain
 
+import com.kaustubh.budgie.data.SourceAllocation
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -37,6 +38,28 @@ object BudgetEngine {
     val zero: BigDecimal = BigDecimal.ZERO.setScale(2)
 
     fun money(value: BigDecimal): BigDecimal = value.setScale(2, RoundingMode.HALF_UP)
+
+    fun validateAllocation(total: BigDecimal, allocation: SourceAllocation): SourceAllocation {
+        val normalizedTotal = money(total)
+        require(normalizedTotal >= zero) { "Amount cannot be negative" }
+        require(allocation.cash >= zero && allocation.bank >= zero) { "Cash and Bank amounts cannot be negative" }
+        require(money(allocation.cash) == allocation.cash && money(allocation.bank) == allocation.bank) {
+            "Cash and Bank amounts must have at most two decimal places"
+        }
+        require(allocation.total == normalizedTotal) { "Cash and Bank amounts must equal the transaction amount" }
+        return SourceAllocation(money(allocation.cash), money(allocation.bank))
+    }
+
+    fun proportionalAllocation(full: SourceAllocation, portion: BigDecimal): SourceAllocation {
+        val normalizedFull = validateAllocation(full.total, full)
+        val normalizedPortion = money(portion)
+        require(normalizedPortion >= zero && normalizedPortion <= normalizedFull.total) {
+            "Allocated portion must be within the transaction amount"
+        }
+        if (normalizedPortion == zero || normalizedFull.total == zero) return SourceAllocation.zero
+        val cash = money(normalizedPortion.multiply(normalizedFull.cash).divide(normalizedFull.total, 8, RoundingMode.HALF_UP))
+        return SourceAllocation(cash, money(normalizedPortion - cash))
+    }
 
     fun availableForBalance(limits: Limits, spend: List<CategorySpend>, date: LocalDate): BigDecimal {
         val candidates = listOfNotNull(
