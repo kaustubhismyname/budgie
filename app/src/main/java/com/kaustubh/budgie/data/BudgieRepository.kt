@@ -119,10 +119,22 @@ class BudgieRepository(private val database: BudgieDatabase) {
         rebuildMonthClose(month, LocalDate.now())
     }
 
-    suspend fun editTransaction(item: TransactionEntity, amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate = item.date) = database.withTransaction {
+    suspend fun editTransaction(item: TransactionEntity, amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate = item.date) =
+        editTransactionInternal(item, amount, null, category, note, date)
+
+    suspend fun editTransaction(item: TransactionEntity, amount: BigDecimal, allocation: SourceAllocation, category: CategoryEntity?, note: String, date: LocalDate = item.date) =
+        editTransactionInternal(item, amount, allocation, category, note, date)
+
+    private suspend fun editTransactionInternal(item: TransactionEntity, amount: BigDecimal, requestedAllocation: SourceAllocation?, category: CategoryEntity?, note: String, date: LocalDate) = database.withTransaction {
         val current = dao.transaction(item.id) ?: return@withTransaction
         if (current.linkedTransactionId != null || current.kind == TransactionKind.SAVINGS_WITHDRAWAL || current.kind == TransactionKind.MONTH_END_ROLLOVER) return@withTransaction
         val money = BudgetEngine.money(amount)
+        val linked = dao.linkedTransaction(current.id)
+        val originalAllocation = SourceAllocation(
+            BudgetEngine.money(current.cashAmount + (linked?.cashAmount ?: BudgetEngine.zero)),
+            BudgetEngine.money(current.bankAmount + (linked?.bankAmount ?: BudgetEngine.zero)),
+        )
+        val allocation = BudgetEngine.validateAllocation(money, requestedAllocation ?: originalAllocation)
         val oldMonth = YearMonth.from(current.date)
         val newMonth = YearMonth.from(date)
         when (current.kind) {
@@ -131,18 +143,20 @@ class BudgieRepository(private val database: BudgieDatabase) {
                 require(effective.kind == CategoryKind.EXPENSE) { "Expense category required" }
                 val oldCategoryId = current.categoryId
                 dao.deleteLinkedTransactions(current.id)
-                dao.upsertTransaction(current.copy(amount = money, date = date, categoryId = effective.id, categoryName = effective.name, note = note))
+                dao.upsertTransaction(current.copy(amount = money, cashAmount = allocation.cash, bankAmount = allocation.bank, date = date, categoryId = effective.id, categoryName = effective.name, note = note))
                 if (oldCategoryId != null && (oldCategoryId != effective.id || oldMonth != newMonth)) rebuildCategoryMonth(oldCategoryId, oldMonth)
                 rebuildCategoryMonth(effective.id, newMonth)
             }
             TransactionKind.INCOME -> {
                 val effective = category?.let { dao.categoryAt(it.id, newMonth.atDay(1)) }
                 require(effective == null || effective.kind == CategoryKind.INCOME) { "Income category required" }
-                dao.upsertTransaction(current.copy(amount = money, date = date, categoryId = effective?.id, categoryName = effective?.name, note = note))
+                dao.upsertTransaction(current.copy(amount = money, cashAmount = allocation.cash, bankAmount = allocation.bank, date = date, categoryId = effective?.id, categoryName = effective?.name, note = note))
             }
-            TransactionKind.SAVINGS_DEPOSIT -> dao.upsertTransaction(current.copy(amount = money, date = date, note = note))
+            TransactionKind.SAVINGS_DEPOSIT -> dao.upsertTransaction(current.copy(amount = money, cashAmount = allocation.cash, bankAmount = allocation.bank, date = date, note = note))
             TransactionKind.SAVINGS_WITHDRAWAL, TransactionKind.MONTH_END_ROLLOVER -> Unit
         }
+        requireFunded(oldMonth)
+        if (newMonth != oldMonth) requireFunded(newMonth)
         rebuildMonthClose(oldMonth, LocalDate.now())
         if (newMonth != oldMonth) rebuildMonthClose(newMonth, LocalDate.now())
     }

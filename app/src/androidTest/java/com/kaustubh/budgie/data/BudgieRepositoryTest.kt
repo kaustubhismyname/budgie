@@ -168,4 +168,15 @@ class BudgieRepositoryTest {
         assertEquals(SourceAllocation(money("30"), money("70")), rollover.allocation)
         assertEquals(SourceAllocation.zero, repository.snapshot(YearMonth.of(2026, 8)).first().savingsBySource)
     }
+
+    @Test
+    fun editingIncomeUpdatesItsCashAndBankAllocation() = runBlocking {
+        val day = LocalDate.of(2026, 8, 1)
+        repository.addIncome(money("100"), SourceAllocation(money("20"), money("80")), null, "", day)
+        val item = dao.monthTransactionsList(day.withDayOfMonth(1), day.plusMonths(1).withDayOfMonth(1)).single()
+
+        repository.editTransaction(item, money("100"), SourceAllocation(money("70"), money("30")), null, "", day)
+
+        assertEquals(SourceAllocation(money("70"), money("30")), dao.transaction(item.id)?.allocation)
+    }
 }

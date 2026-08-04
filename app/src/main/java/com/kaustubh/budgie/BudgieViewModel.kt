@@ -108,6 +108,7 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
     fun archiveCategory(category: CategoryEntity) = mutate { repository.archiveCategory(category, selectedMonthMutable.value.atDay(1)) }
     fun deleteTransaction(id: String) = mutate { repository.deleteTransaction(id) }
     fun editTransaction(item: TransactionEntity, amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate = item.date) = mutate { repository.editTransaction(item, amount, category, note, date) }
+    fun editTransaction(item: TransactionEntity, amount: BigDecimal, allocation: SourceAllocation, category: CategoryEntity?, note: String, date: LocalDate = item.date) = mutate { repository.editTransaction(item, amount, allocation, category, note, date) }
     fun previousMonth() { selectedMonthMutable.value = selectedMonthMutable.value.minusMonths(1) }
     fun nextMonth() { selectedMonthMutable.value = selectedMonthMutable.value.plusMonths(1) }
     fun saveRecurringBill(bill: RecurringBillEntity) = mutate {

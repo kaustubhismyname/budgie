@@ -373,9 +373,11 @@ private fun heroCardGradient(accent: Color): List<Color> = when (accent) {
         }
     }
     editing?.let { item ->
-        val linkedAmount = transactions.firstOrNull { it.linkedTransactionId == item.id }?.amount ?: BigDecimal.ZERO
-        EditTransactionDialog(item, item.amount + linkedAmount, categories, onDismiss = { editing = null }) { amount, category, note, date ->
-            viewModel.editTransaction(item, amount, category, note, date)
+        val linked = transactions.firstOrNull { it.linkedTransactionId == item.id }
+        val linkedAmount = linked?.amount ?: BigDecimal.ZERO
+        val originalAllocation = SourceAllocation(BudgetEngine.money(item.cashAmount + (linked?.cashAmount ?: BigDecimal.ZERO)), BudgetEngine.money(item.bankAmount + (linked?.bankAmount ?: BigDecimal.ZERO)))
+        EditTransactionDialog(item, item.amount + linkedAmount, originalAllocation, categories, onDismiss = { editing = null }) { amount, allocation, category, note, date ->
+            viewModel.editTransaction(item, amount, allocation, category, note, date)
             editing = null
         }
     }
@@ -696,13 +698,18 @@ private fun categoryUsageByCategory(transactions: List<TransactionEntity>, categ
 @Composable private fun EditTransactionDialog(
     item: TransactionEntity,
     initialAmount: BigDecimal,
+    initialAllocation: SourceAllocation,
     allCategories: List<CategoryEntity>,
     onDismiss: () -> Unit,
-    onSave: (BigDecimal, CategoryEntity?, String, LocalDate) -> Unit,
+    onSave: (BigDecimal, SourceAllocation, CategoryEntity?, String, LocalDate) -> Unit,
 ) {
     var amount by remember(item.id) { mutableStateOf(initialAmount.toPlainString()) }
     var note by remember(item.id) { mutableStateOf(item.note) }
     var date by remember(item.id) { mutableStateOf(item.date) }
+    var sourceMode by remember(item.id) { mutableStateOf(if (initialAllocation.cash > BigDecimal.ZERO && initialAllocation.bank > BigDecimal.ZERO) SourceMode.SPLIT else if (initialAllocation.cash > BigDecimal.ZERO) SourceMode.CASH else SourceMode.BANK) }
+    var cashAmount by remember(item.id) { mutableStateOf(initialAllocation.cash.toPlainString()) }
+    var bankAmount by remember(item.id) { mutableStateOf(initialAllocation.bank.toPlainString()) }
+    val allocation = allocationFromInput(amount, sourceMode, cashAmount, bankAmount)
     val expectedKind = if (item.kind == TransactionKind.EXPENSE) CategoryKind.EXPENSE else CategoryKind.INCOME
     val applicable = remember(allCategories, item.id, date) {
         allCategories.filter { category ->
@@ -718,14 +725,16 @@ private fun categoryUsageByCategory(transactions: List<TransactionEntity>, categ
             Text(label, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = transactionColor(item.kind), fontWeight = FontWeight.Bold)
         }
         OutlinedTextField(amount, { if (it.isMoneyInput()) amount = it }, Modifier.fillMaxWidth(), label = { Text("Amount") }, prefix = { Text("₹ ", color = transactionColor(item.kind), fontWeight = FontWeight.Bold) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), shape = RoundedCornerShape(16.dp), textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) { SourceMode.entries.forEachIndexed { index, mode -> SegmentedButton(selected = sourceMode == mode, onClick = { sourceMode = mode }, shape = SegmentedButtonDefaults.itemShape(index, SourceMode.entries.size)) { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) } } }
+        if (sourceMode == SourceMode.SPLIT) { OutlinedTextField(cashAmount, { if (it.isMoneyInput()) cashAmount = it }, Modifier.fillMaxWidth(), label = { Text("Cash amount") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)); OutlinedTextField(bankAmount, { if (it.isMoneyInput()) bankAmount = it }, Modifier.fillMaxWidth(), label = { Text("Bank amount") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)) }
         TransactionDateField(date = date, onDate = { date = it })
         if (needsCategory) {
             if (applicable.isEmpty()) Text("No matching category is available for this transaction's month.", color = AlertRed, style = MaterialTheme.typography.bodySmall)
             else PrettyDropdown("Category", category ?: applicable.first(), applicable, { it.name }, transactionColor(item.kind)) { categoryId = it.id }
         }
         OutlinedTextField(note, { note = it.take(2_000) }, Modifier.fillMaxWidth(), label = { Text("Note (optional)") }, singleLine = true, shape = RoundedCornerShape(16.dp))
-        OverlayActions(onDismiss, "Save", amount.toMoney() != null && (!needsCategory || category != null)) {
-            onSave(amount.toMoney() ?: return@OverlayActions, category, note, date)
+        OverlayActions(onDismiss, "Save", allocation != null && (!needsCategory || category != null)) {
+            onSave(amount.toMoney() ?: return@OverlayActions, allocation ?: return@OverlayActions, category, note, date)
         }
     }
 }
