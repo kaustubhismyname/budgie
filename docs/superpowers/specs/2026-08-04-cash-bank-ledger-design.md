@@ -44,6 +44,10 @@ The entry overlay keeps its existing transaction-type selection and adds a sourc
 selector: Cash, Bank, or Split. Split shows two source amount inputs and validates
 their total inline. Source-specific availability is shown before saving.
 
+Recording a recurring bill opens this same source selector for that occurrence;
+the selected allocation is stored on the generated expense rather than silently
+defaulting the bill to Bank.
+
 The four Home cards remain aggregate. Tapping one opens a breakdown overlay with
 Cash, Bank, total, and a compact proportion indicator. Available Balance, Savings,
 Income, and Spent each use their natural source breakdown.
