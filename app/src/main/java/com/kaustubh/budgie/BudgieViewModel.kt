@@ -10,6 +10,7 @@ import com.kaustubh.budgie.data.CategoryEntity
 import com.kaustubh.budgie.data.CategoryKind
 import com.kaustubh.budgie.data.RecurringBillEntity
 import com.kaustubh.budgie.data.TransactionEntity
+import com.kaustubh.budgie.data.SourceAllocation
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -95,8 +96,11 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
         runCatching { block() }.onFailure { operationMessageMutable.value = it.message ?: "That change could not be saved" }
     }
     fun expense(amount: BigDecimal, category: CategoryEntity, note: String, date: LocalDate = entryDate()) = mutate { repository.addExpense(amount, category, note, date) }
+    fun expense(amount: BigDecimal, allocation: SourceAllocation, category: CategoryEntity, note: String, date: LocalDate = entryDate()) = mutate { repository.addExpense(amount, allocation, category, note, date) }
     fun income(amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate = entryDate()) = mutate { repository.addIncome(amount, category, note, date) }
+    fun income(amount: BigDecimal, allocation: SourceAllocation, category: CategoryEntity?, note: String, date: LocalDate = entryDate()) = mutate { repository.addIncome(amount, allocation, category, note, date) }
     fun save(amount: BigDecimal, note: String, date: LocalDate = entryDate()) = mutate { repository.depositSavings(amount, note, date) }
+    fun save(amount: BigDecimal, allocation: SourceAllocation, note: String, date: LocalDate = entryDate()) = mutate { repository.depositSavings(amount, allocation, note, date) }
     fun category(name: String, kind: CategoryKind, daily: BigDecimal?, weekly: BigDecimal?, monthly: BigDecimal?, colorHex: String?) = mutate {
         repository.saveCategory(CategoryEntity(name = name.trim(), kind = kind, dailyLimit = daily, weeklyLimit = weekly, monthlyLimit = monthly, colorHex = colorHex, availableFrom = selectedMonthMutable.value.atDay(1)))
     }

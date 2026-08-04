@@ -43,11 +43,9 @@ object BudgetEngine {
         val normalizedTotal = money(total)
         require(normalizedTotal >= zero) { "Amount cannot be negative" }
         require(allocation.cash >= zero && allocation.bank >= zero) { "Cash and Bank amounts cannot be negative" }
-        require(money(allocation.cash) == allocation.cash && money(allocation.bank) == allocation.bank) {
-            "Cash and Bank amounts must have at most two decimal places"
-        }
-        require(allocation.total == normalizedTotal) { "Cash and Bank amounts must equal the transaction amount" }
-        return SourceAllocation(money(allocation.cash), money(allocation.bank))
+        val normalized = SourceAllocation(money(allocation.cash), money(allocation.bank))
+        require(normalized.total == normalizedTotal) { "Cash and Bank amounts must equal the transaction amount" }
+        return normalized
     }
 
     fun proportionalAllocation(full: SourceAllocation, portion: BigDecimal): SourceAllocation {
