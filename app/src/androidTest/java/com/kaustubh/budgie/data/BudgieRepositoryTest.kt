@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +25,13 @@ class BudgieRepositoryTest {
     private lateinit var repository: BudgieRepository
     private val dao get() = database.dao()
     private fun money(value: String) = BigDecimal(value).setScale(2)
+    private suspend fun assertIllegal(block: suspend () -> Unit) {
+        try {
+            block()
+            fail("Expected IllegalArgumentException")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
 
     @Before
     fun setUp() {
@@ -120,5 +128,44 @@ class BudgieRepositoryTest {
         try { repository.saveCategory(food.copy(name = "Travel"), july) }
         catch (_: IllegalArgumentException) { rejected = true }
         assertTrue(rejected)
+    }
+
+    @Test
+    fun cashExpenseIsRejectedWhenCashBalanceIsInsufficient() = runBlocking {
+        val day = LocalDate.of(2026, 8, 1)
+        val food = CategoryEntity(name = "Food", kind = CategoryKind.EXPENSE, availableFrom = day)
+        repository.saveCategory(food, day)
+        repository.addIncome(money("20"), SourceAllocation(money("0"), money("20")), null, "", day)
+
+        assertIllegal {
+            repository.addExpense(money("1"), SourceAllocation(money("1"), money("0")), food, "", day)
+        }
+    }
+
+    @Test
+    fun splitOverLimitExpenseDeductsMatchingCashAndBankSavings() = runBlocking {
+        val day = LocalDate.of(2026, 8, 1)
+        val food = CategoryEntity(name = "Food", kind = CategoryKind.EXPENSE, monthlyLimit = money("100"), availableFrom = day)
+        repository.saveCategory(food, day)
+        repository.addIncome(money("400"), SourceAllocation(money("200"), money("200")), null, "", day)
+        repository.depositSavings(money("150"), SourceAllocation(money("100"), money("50")), "", day)
+
+        repository.addExpense(money("150"), SourceAllocation(money("100"), money("50")), food, "", day)
+
+        val entries = dao.monthTransactionsList(day.withDayOfMonth(1), day.withDayOfMonth(1).plusMonths(1))
+        assertEquals(SourceAllocation(money("66.67"), money("33.33")), entries.single { it.kind == TransactionKind.EXPENSE }.allocation)
+        assertEquals(SourceAllocation(money("33.33"), money("16.67")), entries.single { it.kind == TransactionKind.SAVINGS_WITHDRAWAL }.allocation)
+    }
+
+    @Test
+    fun monthCloseMovesEachRemainingSourceIntoMatchingSavings() = runBlocking {
+        val july = YearMonth.of(2026, 7)
+        repository.addIncome(money("100"), SourceAllocation(money("30"), money("70")), null, "", july.atDay(1))
+
+        repository.closeCompletedMonths(LocalDate.of(2026, 8, 1))
+
+        val rollover = dao.monthTransactionsList(july.atDay(1), july.plusMonths(1).atDay(1)).single { it.kind == TransactionKind.MONTH_END_ROLLOVER }
+        assertEquals(SourceAllocation(money("30"), money("70")), rollover.allocation)
+        assertEquals(SourceAllocation.zero, repository.snapshot(YearMonth.of(2026, 8)).first().savingsBySource)
     }
 }

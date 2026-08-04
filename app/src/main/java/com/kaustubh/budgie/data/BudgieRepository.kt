@@ -16,6 +16,10 @@ data class BudgetSnapshot(
     val savings: BigDecimal = BudgetEngine.zero,
     val income: BigDecimal = BudgetEngine.zero,
     val expense: BigDecimal = BudgetEngine.zero,
+    val balanceBySource: SourceAllocation = SourceAllocation.zero,
+    val savingsBySource: SourceAllocation = SourceAllocation.zero,
+    val incomeBySource: SourceAllocation = SourceAllocation.zero,
+    val spentBySource: SourceAllocation = SourceAllocation.zero,
     val transactions: List<TransactionEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val recurringBills: List<RecurringBillEntity> = emptyList(),
@@ -33,6 +37,7 @@ class BudgieRepository(private val database: BudgieDatabase) {
         dao.categories(month.atDay(1)),
         dao.recurringBills(),
     ) { current, categories, bills ->
+        val sourceLedger = sourceLedger(current)
         fun sum(kind: TransactionKind) = current.filter { it.kind == kind }
             .fold(BudgetEngine.zero) { total, item -> total + item.amount }
         val income = sum(TransactionKind.INCOME)
@@ -65,10 +70,14 @@ class BudgieRepository(private val database: BudgieDatabase) {
             }
         }
         BudgetSnapshot(
-            balance = BudgetEngine.money(income - expenses - manualDeposits - rollover),
-            savings = BudgetEngine.monthSavings(manualDeposits, rollover, withdrawals),
-            income = BudgetEngine.money(income),
-            expense = BudgetEngine.money(expenses + withdrawals),
+            balance = sourceLedger.balance.total,
+            savings = sourceLedger.savings.total,
+            income = sourceLedger.income.total,
+            expense = sourceLedger.spent.total,
+            balanceBySource = sourceLedger.balance,
+            savingsBySource = sourceLedger.savings,
+            incomeBySource = sourceLedger.income,
+            spentBySource = sourceLedger.spent,
             transactions = current.take(4),
             categories = categories,
             recurringBills = bills,
@@ -76,23 +85,37 @@ class BudgieRepository(private val database: BudgieDatabase) {
         )
     }.flowOn(Dispatchers.Default)
 
-    suspend fun addIncome(amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate) = database.withTransaction {
+    suspend fun addIncome(amount: BigDecimal, category: CategoryEntity?, note: String, date: LocalDate) =
+        addIncome(amount, bankAllocation(amount), category, note, date)
+
+    suspend fun addIncome(amount: BigDecimal, allocation: SourceAllocation, category: CategoryEntity?, note: String, date: LocalDate) = database.withTransaction {
+        val normalized = BudgetEngine.validateAllocation(amount, allocation)
         val effective = category?.let { dao.categoryAt(it.id, YearMonth.from(date).atDay(1)) }
-        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.INCOME, amount = BudgetEngine.money(amount), date = date, categoryId = effective?.id, categoryName = effective?.name, note = note))
+        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.INCOME, amount = BudgetEngine.money(amount), cashAmount = normalized.cash, bankAmount = normalized.bank, date = date, categoryId = effective?.id, categoryName = effective?.name, note = note))
         rebuildMonthClose(YearMonth.from(date), LocalDate.now())
     }
 
-    suspend fun depositSavings(amount: BigDecimal, note: String, date: LocalDate) = database.withTransaction {
-        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.SAVINGS_DEPOSIT, amount = BudgetEngine.money(amount), date = date, note = note))
+    suspend fun depositSavings(amount: BigDecimal, note: String, date: LocalDate) =
+        depositSavings(amount, bankAllocation(amount), note, date)
+
+    suspend fun depositSavings(amount: BigDecimal, allocation: SourceAllocation, note: String, date: LocalDate) = database.withTransaction {
+        val normalized = BudgetEngine.validateAllocation(amount, allocation)
+        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.SAVINGS_DEPOSIT, amount = BudgetEngine.money(amount), cashAmount = normalized.cash, bankAmount = normalized.bank, date = date, note = note))
+        requireFunded(YearMonth.from(date))
         rebuildMonthClose(YearMonth.from(date), LocalDate.now())
     }
 
-    suspend fun addExpense(amount: BigDecimal, category: CategoryEntity, note: String, date: LocalDate) = database.withTransaction {
+    suspend fun addExpense(amount: BigDecimal, category: CategoryEntity, note: String, date: LocalDate) =
+        addExpense(amount, bankAllocation(amount), category, note, date)
+
+    suspend fun addExpense(amount: BigDecimal, allocation: SourceAllocation, category: CategoryEntity, note: String, date: LocalDate) = database.withTransaction {
         val month = YearMonth.from(date)
+        val normalized = BudgetEngine.validateAllocation(amount, allocation)
         val effective = requireNotNull(dao.categoryAt(category.id, month.atDay(1))) { "Category is not available for this month" }
         require(effective.kind == CategoryKind.EXPENSE) { "Expense category required" }
-        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.EXPENSE, amount = BudgetEngine.money(amount), date = date, categoryId = effective.id, categoryName = effective.name, note = note))
+        dao.upsertTransaction(TransactionEntity(kind = TransactionKind.EXPENSE, amount = BudgetEngine.money(amount), cashAmount = normalized.cash, bankAmount = normalized.bank, date = date, categoryId = effective.id, categoryName = effective.name, note = note))
         rebuildCategoryMonth(effective.id, month)
+        requireFunded(month)
         rebuildMonthClose(month, LocalDate.now())
     }
 
@@ -193,13 +216,24 @@ class BudgieRepository(private val database: BudgieDatabase) {
         dao.deleteWithdrawalsForMonth(categoryId, start, next)
         parents.forEach { parent ->
             val allocation = allocations.getValue(parent.id)
-            dao.upsertTransaction(parent.copy(amount = allocation.fromBalance, categoryName = category.name))
+            val original = SourceAllocation(
+                BudgetEngine.money(parent.cashAmount + (childByParent[parent.id]?.cashAmount ?: BudgetEngine.zero)),
+                BudgetEngine.money(parent.bankAmount + (childByParent[parent.id]?.bankAmount ?: BudgetEngine.zero)),
+            )
+            val fromBalance = BudgetEngine.proportionalAllocation(original, allocation.fromBalance)
+            val fromSavings = SourceAllocation(
+                BudgetEngine.money(original.cash - fromBalance.cash),
+                BudgetEngine.money(original.bank - fromBalance.bank),
+            )
+            dao.upsertTransaction(parent.copy(amount = allocation.fromBalance, cashAmount = fromBalance.cash, bankAmount = fromBalance.bank, categoryName = category.name))
             if (allocation.fromSavings > BudgetEngine.zero) {
                 dao.upsertTransaction(
                     TransactionEntity(
                         id = "over-limit-${parent.id}",
                         kind = TransactionKind.SAVINGS_WITHDRAWAL,
                         amount = allocation.fromSavings,
+                        cashAmount = fromSavings.cash,
+                        bankAmount = fromSavings.bank,
                         date = parent.date,
                         categoryId = categoryId,
                         categoryName = category.name,
@@ -220,17 +254,16 @@ class BudgieRepository(private val database: BudgieDatabase) {
         val transactions = dao.monthTransactionsList(start, next)
         fun sum(kind: TransactionKind) = transactions.filter { it.kind == kind }
             .fold(BudgetEngine.zero) { total, item -> total + item.amount }
-        val rollover = BudgetEngine.calculateRollover(
-            income = sum(TransactionKind.INCOME),
-            balanceFundedExpenses = sum(TransactionKind.EXPENSE),
-            manualSavingsDeposits = sum(TransactionKind.SAVINGS_DEPOSIT),
-        )
-        if (rollover > BudgetEngine.zero) {
+        val sources = sourceLedger(transactions)
+        val rolloverSources = sources.balance
+        if (rolloverSources.total > BudgetEngine.zero) {
             dao.upsertTransaction(
                 TransactionEntity(
                     id = "month-close-$month",
                     kind = TransactionKind.MONTH_END_ROLLOVER,
-                    amount = rollover,
+                    amount = rolloverSources.total,
+                    cashAmount = rolloverSources.cash,
+                    bankAmount = rolloverSources.bank,
                     date = month.atEndOfMonth(),
                     note = "Unused balance moved to savings",
                     createdAt = month.atEndOfMonth().toEpochDay() * 86_400_000L + 86_399_999L,
@@ -240,6 +273,29 @@ class BudgieRepository(private val database: BudgieDatabase) {
     }
 
     private fun parseMonth(value: String): YearMonth? = runCatching { YearMonth.parse(value) }.getOrNull()
+
+    private data class SourceLedger(val income: SourceAllocation, val balance: SourceAllocation, val savings: SourceAllocation, val spent: SourceAllocation)
+    private fun sourceLedger(transactions: List<TransactionEntity>): SourceLedger {
+        fun sum(kind: TransactionKind) = transactions.filter { it.kind == kind }.fold(SourceAllocation.zero) { total, item ->
+            SourceAllocation(BudgetEngine.money(total.cash + item.cashAmount), BudgetEngine.money(total.bank + item.bankAmount))
+        }
+        fun minus(left: SourceAllocation, right: SourceAllocation) = SourceAllocation(BudgetEngine.money(left.cash - right.cash), BudgetEngine.money(left.bank - right.bank))
+        fun plus(left: SourceAllocation, right: SourceAllocation) = SourceAllocation(BudgetEngine.money(left.cash + right.cash), BudgetEngine.money(left.bank + right.bank))
+        val income = sum(TransactionKind.INCOME)
+        val expenses = sum(TransactionKind.EXPENSE)
+        val deposits = sum(TransactionKind.SAVINGS_DEPOSIT)
+        val rollovers = sum(TransactionKind.MONTH_END_ROLLOVER)
+        val withdrawals = sum(TransactionKind.SAVINGS_WITHDRAWAL)
+        return SourceLedger(income, minus(minus(minus(income, expenses), deposits), rollovers), minus(plus(deposits, rollovers), withdrawals), plus(expenses, withdrawals))
+    }
+    private suspend fun requireFunded(month: YearMonth) {
+        val ledger = sourceLedger(dao.monthTransactionsList(month.atDay(1), month.plusMonths(1).atDay(1)))
+        require(ledger.balance.cash >= BudgetEngine.zero) { "Not enough Cash balance" }
+        require(ledger.balance.bank >= BudgetEngine.zero) { "Not enough Bank balance" }
+        require(ledger.savings.cash >= BudgetEngine.zero) { "Not enough Cash savings" }
+        require(ledger.savings.bank >= BudgetEngine.zero) { "Not enough Bank savings" }
+    }
+    private fun bankAllocation(amount: BigDecimal) = SourceAllocation(BudgetEngine.zero, BudgetEngine.money(amount))
 
     private suspend fun hasOverlappingCategoryName(categoryId: String, kind: CategoryKind, name: String, start: LocalDate): Boolean {
         val versions = dao.allCategoryVersions().groupBy { it.categoryId }
