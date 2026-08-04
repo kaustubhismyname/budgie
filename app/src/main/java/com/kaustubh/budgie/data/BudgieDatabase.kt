@@ -129,7 +129,7 @@ interface BudgieDao {
     }
 }
 
-@Database(entities = [CategoryEntity::class, CategoryVersionEntity::class, TransactionEntity::class, RecurringBillEntity::class], version = 5, exportSchema = true)
+@Database(entities = [CategoryEntity::class, CategoryVersionEntity::class, TransactionEntity::class, RecurringBillEntity::class], version = 6, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class BudgieDatabase : RoomDatabase() {
     abstract fun dao(): BudgieDao
@@ -189,10 +189,17 @@ abstract class BudgieDatabase : RoomDatabase() {
                 )
             }
         }
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE transactions ADD COLUMN cashAmount TEXT NOT NULL DEFAULT '0.00'")
+                database.execSQL("ALTER TABLE transactions ADD COLUMN bankAmount TEXT NOT NULL DEFAULT '0.00'")
+                database.execSQL("UPDATE transactions SET bankAmount = amount")
+            }
+        }
         @Volatile private var instance: BudgieDatabase? = null
         fun get(context: Context): BudgieDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, BudgieDatabase::class.java, "budgie.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
                 .also { instance = it }
         }

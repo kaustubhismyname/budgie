@@ -48,4 +48,23 @@ class MigrationTest {
             }
         }
     }
+
+    @Test
+    fun migrateFiveToSixBackfillsBankAllocation() {
+        helper.createDatabase(databaseName, 5).apply {
+            execSQL(
+                "INSERT INTO transactions (id,kind,amount,date,categoryId,categoryName,note,linkedTransactionId,createdAt) VALUES (?,?,?,?,?,?,?,?,?)",
+                arrayOf("legacy", "INCOME", "42.50", "2026-08-01", null, null, "", null, 1L),
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(databaseName, 6, true, BudgieDatabase.MIGRATION_5_6).use { database ->
+            database.query("SELECT cashAmount, bankAmount FROM transactions WHERE id = 'legacy'").use {
+                assertEquals(true, it.moveToFirst())
+                assertEquals("0.00", it.getString(0))
+                assertEquals("42.50", it.getString(1))
+            }
+        }
+    }
 }

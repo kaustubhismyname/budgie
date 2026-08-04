@@ -76,6 +76,8 @@ data class TransactionEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val kind: TransactionKind,
     val amount: BigDecimal,
+    val cashAmount: BigDecimal = BigDecimal.ZERO.setScale(2),
+    val bankAmount: BigDecimal = amount,
     val date: LocalDate,
     val categoryId: String? = null,
     val categoryName: String? = null,
@@ -83,7 +85,9 @@ data class TransactionEntity(
     /** Related automatic withdrawal for an over-limit expense. */
     val linkedTransactionId: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-)
+) {
+    val allocation: SourceAllocation get() = SourceAllocation(cashAmount, bankAmount)
+}
 
 fun CategoryEntity.limits() = Limits(dailyLimit, weeklyLimit, monthlyLimit)
 
