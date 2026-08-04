@@ -35,7 +35,7 @@ internal suspend fun restoreArchive(
 }
 
 object ArchiveCodec {
-    private const val CURRENT_VERSION = 3
+    private const val CURRENT_VERSION = 4
     private const val MAX_ARCHIVE_BYTES = 10 * 1024 * 1024
     private const val MAX_TEXT_LENGTH = 2_000
     private const val MAX_JSON_DEPTH = 16
@@ -96,7 +96,7 @@ object ArchiveCodec {
             }
             validateUniqueActiveCategoryNames(categories, categoryVersions)
 
-            val transactions = root.boundedArray("transactions", MAX_TRANSACTIONS).objects().map(::parseTransaction)
+            val transactions = root.boundedArray("transactions", MAX_TRANSACTIONS).objects().map { parseTransaction(it, version) }
             requireUnique(transactions.map { it.id }, "transaction")
             transactions.forEach { transaction ->
                 if (transaction.categoryId != null && transaction.categoryId !in categoryIds) throw ArchiveValidationException("Transaction ${transaction.id} references a missing category")
@@ -166,12 +166,19 @@ object ArchiveCodec {
         archived = json.optBoolean("archived", false),
     )
 
-    private fun parseTransaction(json: JSONObject): TransactionEntity {
+    private fun parseTransaction(json: JSONObject, version: Int): TransactionEntity {
         val kind = json.enum("kind", TransactionKind.entries)
+        val amount = if (kind == TransactionKind.EXPENSE) json.nonNegativeMoney("amount") else json.positiveMoney("amount")
+        val allocation = if (version >= 4) {
+            val parsed = com.kaustubh.budgie.data.SourceAllocation(json.nonNegativeMoney("cashAmount"), json.nonNegativeMoney("bankAmount"))
+            BudgetEngine.validateAllocation(amount, parsed)
+        } else com.kaustubh.budgie.data.SourceAllocation(BudgetEngine.zero, amount)
         return TransactionEntity(
             id = json.requiredText("id", 200),
             kind = kind,
-            amount = if (kind == TransactionKind.EXPENSE) json.nonNegativeMoney("amount") else json.positiveMoney("amount"),
+            amount = amount,
+            cashAmount = allocation.cash,
+            bankAmount = allocation.bank,
             date = json.date("date"),
             categoryId = json.optionalText("categoryId", 200),
             categoryName = json.optionalText("categoryName", 100),
@@ -207,6 +214,7 @@ object ArchiveCodec {
 
     private fun transactionJson(item: TransactionEntity) = JSONObject()
         .put("id", item.id).put("kind", item.kind.name).put("amount", item.amount.toPlainString())
+        .put("cashAmount", item.cashAmount.toPlainString()).put("bankAmount", item.bankAmount.toPlainString())
         .put("date", item.date.toString()).putNullable("categoryId", item.categoryId).putNullable("categoryName", item.categoryName)
         .put("note", item.note).putNullable("linkedTransactionId", item.linkedTransactionId).put("createdAt", item.createdAt)
 
@@ -376,9 +384,9 @@ object DataExport {
 
     suspend fun csv(dao: BudgieDao): String = withContext(Dispatchers.IO) {
         buildString {
-            appendLine("id,date,type,amount_inr,category,note,linked_transaction_id,created_at")
+            appendLine("id,date,type,amount_inr,cash_amount_inr,bank_amount_inr,category,note,linked_transaction_id,created_at")
             dao.allTransactions().sortedWith(compareBy({ it.date }, { it.createdAt })).forEach { item ->
-                appendLine(listOf(item.id, item.date, item.kind, item.amount.toPlainString(), item.categoryName.orEmpty(), item.note, item.linkedTransactionId.orEmpty(), item.createdAt).joinToString(",") { csvCell(it.toString()) })
+                appendLine(listOf(item.id, item.date, item.kind, item.amount.toPlainString(), item.cashAmount.toPlainString(), item.bankAmount.toPlainString(), item.categoryName.orEmpty(), item.note, item.linkedTransactionId.orEmpty(), item.createdAt).joinToString(",") { csvCell(it.toString()) })
             }
         }
     }
