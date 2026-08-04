@@ -239,7 +239,7 @@ fun BudgieApp(viewModel: BudgieViewModel, onChooseBackupFolder: () -> Unit = {},
     )
     if (confirmImport) AlertDialog(onDismissRequest = { confirmImport = false }, title = { Text("Import JSON backup?") }, text = { Text("Choose a Budgie JSON backup. It will be fully validated before replacing the current ledger.") }, confirmButton = { Button(onClick = { confirmImport = false; onImportJson() }) { Text("Choose file") } }, dismissButton = { TextButton(onClick = { confirmImport = false }) { Text("Cancel") } })
     if (creatingBill) RecurringBillDialog(categories = budgetState.categories, onDismiss = { creatingBill = false }, onSave = { viewModel.saveRecurringBill(it); creatingBill = false })
-    editingBill?.let { bill -> RecurringBillDialog(bill, budgetState.categories, onDismiss = { editingBill = null }, onSave = { viewModel.saveRecurringBill(it); editingBill = null }, onDisable = { viewModel.disableRecurringBill(it); editingBill = null }, onLog = { viewModel.recordRecurringBill(it); editingBill = null }) }
+    editingBill?.let { bill -> RecurringBillDialog(bill, budgetState.categories, onDismiss = { editingBill = null }, onSave = { viewModel.saveRecurringBill(it); editingBill = null }, onDisable = { viewModel.disableRecurringBill(it); editingBill = null }, onLog = { logged, allocation -> viewModel.recordRecurringBill(logged, allocation); editingBill = null }) }
 }
 
 @Composable private fun currency(value: BigDecimal): String {
@@ -654,7 +654,7 @@ private fun categoryUsageByCategory(transactions: List<TransactionEntity>, categ
     if (confirmArchive && category != null) AlertDialog(onDismissRequest = { confirmArchive = false }, title = { Text("Delete ${category.name}?") }, text = { Text("It disappears from this month onward. Historical transactions remain intact in History and Summary.") }, confirmButton = { Button(onClick = { confirmArchive = false; onArchive(category); onDismiss() }, colors = ButtonDefaults.buttonColors(containerColor = AlertRed)) { Text("Delete") } }, dismissButton = { TextButton(onClick = { confirmArchive = false }) { Text("Cancel") } })
 }
 
-@Composable private fun RecurringBillDialog(bill: RecurringBillEntity? = null, categories: List<CategoryEntity>, onDismiss: () -> Unit, onSave: (RecurringBillEntity) -> Unit, onDisable: (RecurringBillEntity) -> Unit = {}, onLog: (RecurringBillEntity) -> Unit = {}) {
+@Composable private fun RecurringBillDialog(bill: RecurringBillEntity? = null, categories: List<CategoryEntity>, onDismiss: () -> Unit, onSave: (RecurringBillEntity) -> Unit, onDisable: (RecurringBillEntity) -> Unit = {}, onLog: (RecurringBillEntity, SourceAllocation) -> Unit = { _, _ -> }) {
     var title by remember(bill?.id) { mutableStateOf(bill?.title.orEmpty()) }
     var amount by remember(bill?.id) { mutableStateOf(bill?.amount?.toPlainString().orEmpty()) }
     var dueDay by remember(bill?.id) { mutableStateOf(bill?.dueDay?.toString().orEmpty()) }
@@ -662,6 +662,8 @@ private fun categoryUsageByCategory(transactions: List<TransactionEntity>, categ
     var categoryId by remember(bill?.id, expenseCategories) { mutableStateOf(bill?.categoryId ?: expenseCategories.firstOrNull()?.id) }
     val selectedCategory = expenseCategories.firstOrNull { it.id == categoryId }
     val parsedAmount = amount.toMoney()
+    var sourceMode by remember(bill?.id) { mutableStateOf(SourceMode.BANK) }; var cashAmount by remember(bill?.id) { mutableStateOf("") }; var bankAmount by remember(bill?.id) { mutableStateOf("") }
+    val allocation = allocationFromInput(amount, sourceMode, cashAmount, bankAmount)
     val parsedDay = dueDay.toIntOrNull()
     val editedBill = if (title.isNotBlank() && parsedAmount != null && parsedDay in 1..31 && selectedCategory != null) {
         updatedRecurringBill(bill, title, parsedAmount, parsedDay!!, selectedCategory)
@@ -673,7 +675,10 @@ private fun categoryUsageByCategory(transactions: List<TransactionEntity>, categ
         if (expenseCategories.isEmpty()) Text("Create a spending category before adding a recurring bill.", color = SpendingAmber, style = MaterialTheme.typography.bodySmall)
         else PrettyDropdown("Category", selectedCategory ?: expenseCategories.first(), expenseCategories, { it.name }, SpendingAmber) { categoryId = it.id }
         if (bill != null) {
-            Button(onClick = { onLog(editedBill!!) }, enabled = editedBill != null, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.ReceiptLong, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Log as this month's expense") }
+            Text("Pay from", style = MaterialTheme.typography.labelLarge, color = SpendingAmber)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) { SourceMode.entries.forEachIndexed { index, mode -> SegmentedButton(selected = sourceMode == mode, onClick = { sourceMode = mode }, shape = SegmentedButtonDefaults.itemShape(index, SourceMode.entries.size)) { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) } } }
+            if (sourceMode == SourceMode.SPLIT) { OutlinedTextField(cashAmount, { if (it.isMoneyInput()) cashAmount = it }, Modifier.fillMaxWidth(), label = { Text("Cash amount") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)); OutlinedTextField(bankAmount, { if (it.isMoneyInput()) bankAmount = it }, Modifier.fillMaxWidth(), label = { Text("Bank amount") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)) }
+            Button(onClick = { onLog(editedBill!!, allocation!!) }, enabled = editedBill != null && allocation != null, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.ReceiptLong, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Log as this month's expense") }
             OutlinedButton(onClick = { onDisable(bill) }, Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed), border = BorderStroke(1.dp, AlertRed.copy(alpha = .65f))) { Text("Stop reminders") }
         }
         OverlayActions(onDismiss, if (bill == null) "Add bill" else "Save", editedBill != null) {

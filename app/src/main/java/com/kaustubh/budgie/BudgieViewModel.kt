@@ -122,6 +122,10 @@ class BudgieViewModel(application: Application) : AndroidViewModel(application) 
         repository.recordRecurringBill(bill, selectedMonthMutable.value)
         operationMessageMutable.value = "${bill.title} logged for ${selectedMonthMutable.value.month.name.lowercase().replaceFirstChar(Char::uppercase)}"
     }
+    fun recordRecurringBill(bill: RecurringBillEntity, allocation: SourceAllocation) = mutate {
+        repository.recordRecurringBill(bill, selectedMonthMutable.value, allocation)
+        operationMessageMutable.value = "${bill.title} logged for ${selectedMonthMutable.value.month.name.lowercase().replaceFirstChar(Char::uppercase)}"
+    }
     fun configureBackupFolder(uri: Uri, name: String) = viewModelScope.launch {
         runCatching { DocumentTreeBackup.configure(getApplication(), uri, name) }
             .onSuccess { queued ->

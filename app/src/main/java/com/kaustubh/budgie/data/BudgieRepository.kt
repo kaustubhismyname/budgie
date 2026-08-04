@@ -188,15 +188,19 @@ class BudgieRepository(private val database: BudgieDatabase) {
 
     suspend fun saveRecurringBill(bill: RecurringBillEntity) = dao.upsertRecurringBill(bill)
 
-    suspend fun recordRecurringBill(bill: RecurringBillEntity, month: YearMonth) = database.withTransaction {
+    suspend fun recordRecurringBill(bill: RecurringBillEntity, month: YearMonth) = recordRecurringBill(bill, month, bankAllocation(bill.amount))
+
+    suspend fun recordRecurringBill(bill: RecurringBillEntity, month: YearMonth, allocation: SourceAllocation) = database.withTransaction {
         val categoryId = requireNotNull(bill.categoryId) { "Choose a spending category for this bill first" }
         val category = requireNotNull(dao.categoryAt(categoryId, month.atDay(1))) { "The bill category is not available this month" }
         require(category.kind == CategoryKind.EXPENSE) { "Recurring bills require a spending category" }
         val transactionId = "recurring-${bill.id}-$month"
         require(dao.transaction(transactionId) == null) { "This bill is already logged for ${month.month.name.lowercase()}" }
         val date = month.atDay(minOf(bill.dueDay, month.lengthOfMonth()))
-        dao.upsertTransaction(TransactionEntity(id = transactionId, kind = TransactionKind.EXPENSE, amount = BudgetEngine.money(bill.amount), date = date, categoryId = category.id, categoryName = category.name, note = "Recurring bill · ${bill.title}"))
+        val normalized = BudgetEngine.validateAllocation(bill.amount, allocation)
+        dao.upsertTransaction(TransactionEntity(id = transactionId, kind = TransactionKind.EXPENSE, amount = BudgetEngine.money(bill.amount), cashAmount = normalized.cash, bankAmount = normalized.bank, date = date, categoryId = category.id, categoryName = category.name, note = "Recurring bill · ${bill.title}"))
         rebuildCategoryMonth(category.id, month)
+        requireFunded(month)
         rebuildMonthClose(month, LocalDate.now())
     }
 
