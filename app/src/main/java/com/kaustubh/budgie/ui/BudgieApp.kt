@@ -301,18 +301,21 @@ fun BudgieApp(viewModel: BudgieViewModel, onChooseBackupFolder: () -> Unit = {},
     }
 }
 
+private data class MetricBreakdown(val title: String, val total: BigDecimal, val sources: SourceAllocation, val color: Color)
 @Composable private fun MetricGrid(state: BudgetSnapshot) = BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.verticalGradient(listOf(Color(0xFF063021), Color(0xFF03160E), Color.Black))).padding(10.dp)) {
+    var breakdown by remember { mutableStateOf<MetricBreakdown?>(null) }
     val cellWidth = (maxWidth - 12.dp) / 2
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCell(cellWidth) { AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.fillMaxSize(), vibrant = true) }
-            MetricCell(cellWidth) { AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.fillMaxSize(), vibrant = true) }
+            MetricCell(cellWidth) { AmountCard("Available balance", currency(state.balance), BalanceBlue, Modifier.fillMaxSize(), vibrant = true) { breakdown = MetricBreakdown("Available balance", state.balance, state.balanceBySource, BalanceBlue) } }
+            MetricCell(cellWidth) { AmountCard("Savings", currency(state.savings), if (state.savings > BigDecimal.ZERO) SavingsPurple else AlertRed, Modifier.fillMaxSize(), vibrant = true) { breakdown = MetricBreakdown("Savings", state.savings, state.savingsBySource, SavingsPurple) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricCell(cellWidth) { AmountCard("Income", currency(state.income), IncomeGreen, Modifier.fillMaxSize(), vibrant = true) }
-            MetricCell(cellWidth) { AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.fillMaxSize(), vibrant = true) }
+            MetricCell(cellWidth) { AmountCard("Income", currency(state.income), IncomeGreen, Modifier.fillMaxSize(), vibrant = true) { breakdown = MetricBreakdown("Income", state.income, state.incomeBySource, IncomeGreen) } }
+            MetricCell(cellWidth) { AmountCard("Spent", currency(state.expense), SpendingAmber, Modifier.fillMaxSize(), vibrant = true) { breakdown = MetricBreakdown("Spent", state.expense, state.spentBySource, SpendingAmber) } }
         }
     }
+    breakdown?.let { item -> AlertDialog(onDismissRequest = { breakdown = null }, title = { Text(item.title) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(currency(item.total), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = item.color); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Cash"); Text(currency(item.sources.cash), color = item.color, fontWeight = FontWeight.Bold) }; Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Bank"); Text(currency(item.sources.bank), color = item.color, fontWeight = FontWeight.Bold) } } }, confirmButton = { TextButton(onClick = { breakdown = null }) { Text("Done") } }) }
 }
 @Composable private fun MetricCell(width: androidx.compose.ui.unit.Dp, content: @Composable BoxScope.() -> Unit) = Box(Modifier.requiredWidth(width).height(112.dp).clip(RoundedCornerShape(22.dp)), content = content)
 
@@ -332,7 +335,7 @@ private fun heroCardGradient(accent: Color): List<Color> = when (accent) {
     else -> listOf(Color(0xFF8C3448), Color(0xFF4A1B27), Color(0xFF210D12))
 }
 
-@Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier, vibrant: Boolean = false) = Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.Transparent), border = if (vibrant) BorderStroke(1.dp, accent.copy(alpha = 0.48f)) else null, shape = RoundedCornerShape(22.dp)) { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(if (vibrant) heroCardGradient(accent) else listOf(accent.copy(alpha = 0.20f), Color(0xFF0B0E11)))).padding(16.dp)) { Text(label, Modifier.align(Alignment.TopStart), style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis); AnimatedContent(amount, modifier = Modifier.align(Alignment.BottomStart), transitionSpec = { (fadeIn(tween(190)) + slideInVertically(tween(190)) { it / 4 }) togetherWith (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 4 }) }, label = "$label amount") { displayed -> Text(displayed, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip) } } }
+@Composable private fun AmountCard(label: String, amount: String, accent: Color = BalanceBlue, modifier: Modifier = Modifier, vibrant: Boolean = false, onClick: (() -> Unit)? = null) = Card(modifier = if (onClick == null) modifier else modifier.clickable(onClick = onClick), colors = CardDefaults.cardColors(containerColor = Color.Transparent), border = if (vibrant) BorderStroke(1.dp, accent.copy(alpha = 0.48f)) else null, shape = RoundedCornerShape(22.dp)) { Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(if (vibrant) heroCardGradient(accent) else listOf(accent.copy(alpha = 0.20f), Color(0xFF0B0E11)))).padding(16.dp)) { Text(label, Modifier.align(Alignment.TopStart), style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis); AnimatedContent(amount, modifier = Modifier.align(Alignment.BottomStart), transitionSpec = { (fadeIn(tween(190)) + slideInVertically(tween(190)) { it / 4 }) togetherWith (fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 4 }) }, label = "$label amount") { displayed -> Text(displayed, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip) } } }
 @Composable private fun TransactionRow(item: TransactionEntity, edit: (() -> Unit)? = null, delete: (() -> Unit)? = null) = ListItem(
     headlineContent = { Text(item.categoryName ?: item.kind.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)) },
     supportingContent = { Text("${item.date}${if (item.note.isBlank()) "" else " · ${item.note}"}") },
@@ -388,6 +391,12 @@ private data class CategoryBreakdown(val category: CategoryEntity, val amount: B
     val savingsUsed = allTransactions.sumByKind(TransactionKind.SAVINGS_WITHDRAWAL)
     val aggregateSavings = BudgetEngine.money(savingsAdded - savingsUsed)
     val spending = allTransactions.filter { it.kind == TransactionKind.EXPENSE || it.kind == TransactionKind.SAVINGS_WITHDRAWAL }.sumAmounts()
+    fun sourceTotals(items: List<TransactionEntity>) = items.fold(SourceAllocation.zero) { total, item -> SourceAllocation(BudgetEngine.money(total.cash + item.cashAmount), BudgetEngine.money(total.bank + item.bankAmount)) }
+    val incomeSources = sourceTotals(allTransactions.filter { it.kind == TransactionKind.INCOME })
+    val spendingSources = sourceTotals(allTransactions.filter { it.kind == TransactionKind.EXPENSE || it.kind == TransactionKind.SAVINGS_WITHDRAWAL })
+    val savedInSources = sourceTotals(allTransactions.filter { it.kind == TransactionKind.SAVINGS_DEPOSIT || it.kind == TransactionKind.MONTH_END_ROLLOVER })
+    val usedSavingsSources = sourceTotals(allTransactions.filter { it.kind == TransactionKind.SAVINGS_WITHDRAWAL })
+    val netSavingsSources = SourceAllocation(BudgetEngine.money(savedInSources.cash - usedSavingsSources.cash), BudgetEngine.money(savedInSources.bank - usedSavingsSources.bank))
     val categoryBreakdown = remember(allTransactions, allCategories) {
         val spendByCategory = allTransactions.filter { it.kind == TransactionKind.EXPENSE || it.kind == TransactionKind.SAVINGS_WITHDRAWAL }
             .groupBy { it.categoryId }
@@ -405,6 +414,7 @@ private data class CategoryBreakdown(val category: CategoryEntity, val amount: B
                 Text("Every entry you have recorded, in one view.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9EA8B0))
             }
         }
+        item { Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF101619)), shape = RoundedCornerShape(22.dp)) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Cash & Bank", fontWeight = FontWeight.Bold); listOf("Income" to incomeSources, "Spent" to spendingSources, "Net savings" to netSavingsSources).forEach { (label, values) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, color = Color(0xFFB7C0C7)); Text("Cash ${currency(values.cash)} · Bank ${currency(values.bank)}", fontWeight = FontWeight.Bold) } } } } }
         item { SummaryHero(aggregateSavings, income, spending) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
