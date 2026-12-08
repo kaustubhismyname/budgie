@@ -99,10 +99,12 @@ class BudgieRepository(private val database: BudgieDatabase) {
         depositSavings(amount, bankAllocation(amount), note, date)
 
     suspend fun depositSavings(amount: BigDecimal, allocation: SourceAllocation, note: String, date: LocalDate) = database.withTransaction {
+        val month = YearMonth.from(date)
+        clearMonthRollover(month)
         val normalized = BudgetEngine.validateAllocation(amount, allocation)
         dao.upsertTransaction(TransactionEntity(kind = TransactionKind.SAVINGS_DEPOSIT, amount = BudgetEngine.money(amount), cashAmount = normalized.cash, bankAmount = normalized.bank, date = date, note = note))
-        requireFunded(YearMonth.from(date))
-        rebuildMonthClose(YearMonth.from(date), LocalDate.now())
+        requireFunded(month)
+        rebuildMonthClose(month, LocalDate.now())
     }
 
     suspend fun addExpense(amount: BigDecimal, category: CategoryEntity, note: String, date: LocalDate) =
@@ -110,6 +112,7 @@ class BudgieRepository(private val database: BudgieDatabase) {
 
     suspend fun addExpense(amount: BigDecimal, allocation: SourceAllocation, category: CategoryEntity, note: String, date: LocalDate) = database.withTransaction {
         val month = YearMonth.from(date)
+        clearMonthRollover(month)
         val normalized = BudgetEngine.validateAllocation(amount, allocation)
         val effective = requireNotNull(dao.categoryAt(category.id, month.atDay(1))) { "Category is not available for this month" }
         require(effective.kind == CategoryKind.EXPENSE) { "Expense category required" }
@@ -137,6 +140,8 @@ class BudgieRepository(private val database: BudgieDatabase) {
         val allocation = BudgetEngine.validateAllocation(money, requestedAllocation ?: originalAllocation)
         val oldMonth = YearMonth.from(current.date)
         val newMonth = YearMonth.from(date)
+        clearMonthRollover(oldMonth)
+        if (newMonth != oldMonth) clearMonthRollover(newMonth)
         when (current.kind) {
             TransactionKind.EXPENSE -> {
                 val effective = requireNotNull(category?.let { dao.categoryAt(it.id, newMonth.atDay(1)) }) { "Expense category required" }
@@ -197,6 +202,7 @@ class BudgieRepository(private val database: BudgieDatabase) {
         val transactionId = "recurring-${bill.id}-$month"
         require(dao.transaction(transactionId) == null) { "This bill is already logged for ${month.month.name.lowercase()}" }
         val date = month.atDay(minOf(bill.dueDay, month.lengthOfMonth()))
+        clearMonthRollover(month)
         val normalized = BudgetEngine.validateAllocation(bill.amount, allocation)
         dao.upsertTransaction(TransactionEntity(id = transactionId, kind = TransactionKind.EXPENSE, amount = BudgetEngine.money(bill.amount), cashAmount = normalized.cash, bankAmount = normalized.bank, date = date, categoryId = category.id, categoryName = category.name, note = "Recurring bill · ${bill.title}"))
         rebuildCategoryMonth(category.id, month)
@@ -262,6 +268,10 @@ class BudgieRepository(private val database: BudgieDatabase) {
                 )
             }
         }
+    }
+
+    private suspend fun clearMonthRollover(month: YearMonth) {
+        dao.deleteRolloverForMonth(month.atDay(1), month.plusMonths(1).atDay(1))
     }
 
     private suspend fun rebuildMonthClose(month: YearMonth, today: LocalDate) {

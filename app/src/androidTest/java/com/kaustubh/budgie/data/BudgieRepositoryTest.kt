@@ -50,6 +50,8 @@ class BudgieRepositoryTest {
         val day = LocalDate.of(2026, 8, 1)
         val category = CategoryEntity(name = "Food", kind = CategoryKind.EXPENSE, dailyLimit = money("100"), availableFrom = day)
         repository.saveCategory(category, day)
+        repository.addIncome(money("160"), null, "Income", day)
+        repository.depositSavings(money("30"), "Reserve", day)
         repository.addExpense(money("80"), category, "Earlier", day)
         repository.addExpense(money("50"), category, "Later", day)
         val earlier = dao.expensesForMonth(category.id, day, day.plusMonths(1)).single { it.note == "Earlier" }
@@ -64,6 +66,7 @@ class BudgieRepositoryTest {
 
     @Test
     fun selectedMonthSavingsDoesNotLeakIntoNextMonth() = runBlocking {
+        repository.addIncome(money("300"), null, "Income", LocalDate.of(2026, 8, 4))
         repository.depositSavings(money("300"), "August", LocalDate.of(2026, 8, 4))
 
         assertEquals(money("300"), repository.snapshot(YearMonth.of(2026, 8)).first().savings)
@@ -102,8 +105,11 @@ class BudgieRepositoryTest {
         val august = LocalDate.of(2026, 8, 1)
         val category = CategoryEntity(name = "Food", kind = CategoryKind.EXPENSE, monthlyLimit = money("100"), availableFrom = july)
         repository.saveCategory(category, july)
+        repository.addIncome(money("160"), null, "July income", july)
+        repository.depositSavings(money("30"), "July reserve", july)
         repository.addExpense(money("80"), category, "Move me", july)
         repository.addExpense(money("50"), category, "Stay", july.plusDays(1))
+        repository.addIncome(money("80"), null, "August income", august)
         val moving = dao.expensesForMonth(category.id, july, august).single { it.note == "Move me" }
         val staying = dao.expensesForMonth(category.id, july, august).single { it.note == "Stay" }
         assertEquals(money("30"), dao.linkedTransaction(staying.id)?.amount)
